@@ -1,27 +1,8 @@
 name: Seed layout
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-permissions:
-  contents: write
 jobs:
-  seed:
-    if: ${{ hashFiles('.seeded') == '' }}
+  noop:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Clear flattened upload
-        run: find . -maxdepth 1 -type f ! -name 'seed.tar.gz' -delete
-      - name: Extract archive into its folders
-        run: |
-          tar xzf seed.tar.gz --strip-components=1
-          rm -f seed.tar.gz .github/workflows/android.yml
-          date > .seeded
-      - name: Commit the real layout
-        run: |
-          git config user.name ZazoBrain
-          git config user.email meebrain3@gmail.com
-          git add -A
-          git commit -m "Restore repository layout from the seed archive"
-          git push
+      - run: echo disabled
