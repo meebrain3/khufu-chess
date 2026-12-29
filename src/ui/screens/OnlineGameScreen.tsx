@@ -6,6 +6,12 @@ import { Move } from '../../game/types';
 import { RoomClient, RoomView } from '../../net/online';
 import { decryptMessage, encryptMessage } from '../../secret/channel';
 
+interface ChatMessage {
+  mine: boolean;
+  cipher?: string;
+  text?: string;
+}
+
 export interface OnlineGameScreenProps {
   code: string;
   token: string;
@@ -30,7 +36,8 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [room, setRoom] = useState<RoomView | null>(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
-  const [messages, setMessages] = useState<{ mine: boolean; text: string }[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [lockedCount, setLockedCount] = useState(0);
   const [draft, setDraft] = useState('');
   const [secret, setSecret] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
@@ -43,22 +50,52 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       onState: (next) => setRoom(next),
       onError: (message) => setError(message),
       onChat: async (_from, data) => {
-        if (!secretRef.current) {
-          setMessages((prev) => [...prev, { mine: false, text: 'رسالة مشفّرة — اكتب الكود السري عشان تفتحها' }]);
-          return;
+        const cipher = data;
+        let text: string | undefined;
+        if (secretRef.current) {
+          try {
+            text = await decryptMessage(fromBase64(cipher), secretRef.current);
+          } catch {
+            text = undefined;
+          }
         }
-        try {
-          const text = await decryptMessage(fromBase64(data), secretRef.current);
-          setMessages((prev) => [...prev, { mine: false, text }]);
-        } catch {
-          setMessages((prev) => [...prev, { mine: false, text: 'مش قادر أفتح الرسالة — الكود غلط؟' }]);
-        }
+        setMessages((prev) => [...prev, { mine: false, cipher, text }]);
       },
     });
     clientRef.current = client;
     client.connect();
     return () => client.close();
   }, [code, token]);
+
+  // أول ما اللاعب يكتب الكود السري، بنحاول نفتح كل الرسائل المقفولة تلقائيًا.
+  useEffect(() => {
+    const code = secret.trim();
+    if (!code) {
+      setLockedCount(0);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const opened = new Map<string, string>();
+      let failed = 0;
+      for (const m of messages) {
+        if (m.mine || m.text || !m.cipher) continue;
+        try {
+          opened.set(m.cipher, await decryptMessage(fromBase64(m.cipher), code));
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!alive) return;
+      setLockedCount(failed);
+      if (opened.size) {
+        setMessages((prev) => prev.map((m) => (m.cipher && opened.has(m.cipher) ? { ...m, text: opened.get(m.cipher) } : m)));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [secret, messages]);
 
   const position = useMemo(() => (room ? parseFEN(room.fen) : null), [room]);
   const myColor = room?.white?.sub === sub ? 'w' : 'b';
@@ -92,12 +129,19 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
 
   async function sendMessage() {
     const text = draft.trim();
-    if (!text || !secret) return;
+    if (!text) return;
+    if (!secret.trim()) {
+      setError('اكتب كود التشفير الأول عشان الرسالة تتشفّر قبل ما تتبعت');
+      return;
+    }
+    setError('');
     try {
-      const cipher = toBase64(await encryptMessage(text, secret));
+      const cipher = toBase64(await encryptMessage(text, secret.trim()));
       if (clientRef.current?.chat(cipher)) {
-        setMessages((prev) => [...prev, { mine: true, text }]);
+        setMessages((prev) => [...prev, { mine: true, cipher, text }]);
         setDraft('');
+      } else {
+        setError('مش قادر أبعت دلوقتي — جرّب تاني');
       }
     } catch (e) {
       setError((e as Error).message);
@@ -123,7 +167,7 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{statusText}</span>
-        <button className="btn ghost small" aria-label="الرسائل السرية" onClick={() => setChatOpen((v) => !v)}>✒</button>
+        <button className="btn ghost small" aria-label="الشات" onClick={() => setChatOpen((v) => !v)}>💬</button>
       </header>
 
       <p className="hint">غرفة <span dir="ltr">{code}</span> · الخصم: {opponent?.name ?? 'لسه مجاش'}</p>
@@ -150,21 +194,43 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       </div>
 
       {chatOpen && (
-        <div className="moves" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2>الرسائل السرية</h2>
+        <div className="chat">
+          <div className="chat-head">
+            <span>الشات</span>
+            <span className="chat-lock-note">{secret.trim() ? 'مشفّر بكودكم' : 'الرسائل مقفولة لحد ما تكتب الكود'}</span>
+          </div>
           <label className="field">
-            <span>الكود السري (متفقين عليه بره)</span>
-            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="••••" />
+            <span>كود التشفير (متفقين عليه بره اللعبة)</span>
+            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="••••" dir="ltr" />
           </label>
-          <div style={{ maxHeight: 140, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {!!lockedCount && secret.trim() && <p className="hint">الكود ده مش بيفتح {lockedCount} رسالة — اتأكد إنه نفس كود خصمك.</p>}
+          <div className="chat-list">
+            {messages.length === 0 && <p className="hint">لسه مفيش رسائل.</p>}
             {messages.map((m, i) => (
-              <p key={i} style={{ margin: 0, fontSize: 14, opacity: m.mine ? 0.85 : 1 }}>
-                {m.mine ? 'أنا: ' : 'الخصم: '}{m.text}
-              </p>
+              <div key={i} className={`bubble ${m.mine ? 'mine' : 'theirs'}${m.text ? '' : ' locked'}`}>
+                {m.text ? m.text : (
+                  <span className="locked-line">
+                    <span aria-hidden="true">🔒</span> رسالة مقفولة
+                  </span>
+                )}
+              </div>
             ))}
           </div>
-          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder="اكتب رسالتك…" />
-          <button className="btn small" onClick={sendMessage} disabled={!secret}>ابعت مشفّرة</button>
+          <div className="chat-send">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              rows={1}
+              placeholder="اكتب رسالة…"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendMessage();
+                }
+              }}
+            />
+            <button className="btn small" onClick={sendMessage} disabled={!draft.trim()}>ابعت</button>
+          </div>
         </div>
       )}
 
