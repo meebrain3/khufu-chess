@@ -70,20 +70,21 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
     else setSelected(null);
   }
 
-  // حركة الملك: مربع واحد ثم رجوع لنفس المربع = فك الرسالة.
-  const kingRoundTrip = useMemo(() => {
+  // الفك: أي قطعة من قطعي تتحرك مربع وترجع لنفس مربعها = فك الرسالة.
+  // الملك مش لازم يكون عنده مساحة — الحصان أو الفيل أو الرخ أو الوزير بيعملوا نفس الشغل.
+  const roundTrip = useMemo(() => {
     if (whiteLog.length < 2) return false;
     const a = whiteLog[whiteLog.length - 2];
     const b = whiteLog[whiteLog.length - 1];
-    return a.piece === 'k' && b.piece === 'k' && a.from === b.to && a.to === b.from;
+    return a.from === b.to && a.to === b.from;
   }, [whiteLog]);
 
   useEffect(() => {
-    if (!kingRoundTrip) return;
+    if (!roundTrip) return;
     // الحروف قبل آخر نقلتين (حركة الملك ذهابًا ورجوع مش جزء من الرسالة).
     const body = letters.slice(0, Math.max(0, letters.length - 2));
     setReadOut(body.length ? body.join(' ') : 'مفيش حروف لسه');
-  }, [kingRoundTrip, letters]);
+  }, [roundTrip, letters]);
 
   useEffect(() => {
     if (mode !== 'ai' || over || turn !== 'b') return;
