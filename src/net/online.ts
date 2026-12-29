@@ -162,6 +162,11 @@ export class RoomClient {
     return this.send({ type: 'draw-offer' });
   }
 
+  /** جولة جديدة في نفس الغرفة بعد ما المباراة تخلص. */
+  rematch(): boolean {
+    return this.send({ type: 'rematch' });
+  }
+
   answerDraw(accept: boolean): boolean {
     return this.send({ type: 'draw-answer', accept });
   }
