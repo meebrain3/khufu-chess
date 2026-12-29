@@ -136,3 +136,15 @@ body {
   font-size: 14px;
   resize: none;
 }
+
+.secret-input {
+  flex: 1;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 169, 40, 0.3);
+  background: #1b1408;
+  color: #F4E6C8;
+  font-family: inherit;
+  font-size: 14px;
+}
