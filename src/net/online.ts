@@ -78,6 +78,8 @@ export interface RoomHandlers {
   onError?: (message: string, clientMoveId?: string) => void;
   onOpen?: () => void;
   onClose?: (code: number) => void;
+  /** رسالة مشفّرة جاية من الخصم — التطبيق هو اللي بيفكّها بالكود السري. */
+  onChat?: (from: string, data: string) => void;
 }
 
 /** عميل غرفة واحدة: بيبعت النقلات ويستقبل الحالة الرسمية من السيرفر. */
@@ -110,13 +112,14 @@ export class RoomClient {
     };
     socket.onerror = () => this.handlers.onError?.('اتصال الغرفة اتقطع');
     socket.onmessage = (event) => {
-      let payload: { type?: string; room?: RoomView; message?: string; clientMoveId?: string };
+      let payload: { type?: string; room?: RoomView; message?: string; clientMoveId?: string; from?: string; data?: string };
       try {
         payload = JSON.parse(String(event.data));
       } catch {
         return;
       }
       if (payload.type === 'state' && payload.room) this.handlers.onState(payload.room);
+      else if (payload.type === 'chat') this.handlers.onChat?.(String(payload.from ?? ''), String(payload.data ?? ''));
       else if (payload.type === 'error') this.handlers.onError?.(payload.message ?? 'خطأ', payload.clientMoveId);
     };
   }
@@ -132,6 +135,11 @@ export class RoomClient {
 
   move(from: number, to: number, promotion?: string): boolean {
     return this.send({ type: 'move', from, to, promotion, clientMoveId: crypto.randomUUID() });
+  }
+
+  /** يبعت حمولة مشفّرة (ناتج encryptMessage) للخصم — السيرفر مش بيفكّها. */
+  chat(cipher: string): boolean {
+    return this.send({ type: 'chat', data: cipher });
   }
 
   resign(): boolean {
