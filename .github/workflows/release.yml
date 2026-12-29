@@ -8,23 +8,31 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create v1.0.0 release with APK and AAB
+      - name: Fetch built artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh run download 52419146522 --repo "$GITHUB_REPOSITORY" --name khufu-chess-release --dir out
+          ls -l out
+      - name: Create v1.0.0 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0.0 --yes || true
           gh release create v1.0.0 \
             --title "شطرنج الملك خوفو v1.0.0" \
             --notes "أول إصدار من شطرنج الملك خوفو.
 
 - واجهة React + Vite جوه تطبيق أندرويد Capacitor (كوتلن أصلي).
-- محرك شطرنج كامل بقواعد قياسية: ترقية، تببيض، أسر تبادلي، كش مات، تعادل.
+- محرك شطرنج كامل بقواعد قياسية: ترقية، تببيض، أسر تبادلي، كش مات، وتعادل.
 - قطع فرعونية مرسومة SVG: فرعون، وزير، مركبة، فيل، حصان، جندي.
-- لعب على نفس الجهاز أو مع الكمبيوتر، تراجع، قلب اللوحة، سجل نقلات.
+- لعب على نفس الجهاز أو مع الكمبيوتر، مع تراجع وقلب اللوحة وسجل نقلات.
 - APK و AAB موقّعين بمفتاح الإصدار من أسرار المستودع." \
-            dist/app-release.apk dist/app-release.aab
+            out/app-release.apk out/app-release.aab
