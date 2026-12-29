@@ -76,7 +76,7 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
           void forceFreshToken().catch(() => undefined);
         }
       },
-      onChat: async (_from, data) => {
+      onChat: async (from, data) => {
         const cipher = data;
         let text: string | undefined;
         if (secretRef.current) {
@@ -86,7 +86,8 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
             text = undefined;
           }
         }
-        setMessages((prev) => [...prev, { mine: false, cipher, text }]);
+        // رسائلي اللي راجعة من سجل الغرفة بتتحسب لي، ورسايل الخصم بتتحسب له.
+        setMessages((prev) => [...prev, { mine: from === sub, cipher, text }]);
       },
     });
     clientRef.current = client;
@@ -106,7 +107,8 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
       const opened = new Map<string, string>();
       let failed = 0;
       for (const m of messages) {
-        if (m.mine || m.text || !m.cipher) continue;
+        // بنحاول نفتح كل رسالة مقفولة — حتى اللي أنا بعتها ورجعت من سجل الغرفة.
+        if (m.text || !m.cipher) continue;
         try {
           opened.set(m.cipher, await decryptMessage(fromBase64(m.cipher), code));
         } catch {
