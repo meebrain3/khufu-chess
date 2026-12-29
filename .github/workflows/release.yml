@@ -1,0 +1,30 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create v1.0.0 release with APK and AAB
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1.0.0 \
+            --title "شطرنج الملك خوفو v1.0.0" \
+            --notes "أول إصدار من شطرنج الملك خوفو.
+
+- واجهة React + Vite جوه تطبيق أندرويد Capacitor (كوتلن أصلي).
+- محرك شطرنج كامل بقواعد قياسية: ترقية، تببيض، أسر تبادلي، كش مات، تعادل.
+- قطع فرعونية مرسومة SVG: فرعون، وزير، مركبة، فيل، حصان، جندي.
+- لعب على نفس الجهاز أو مع الكمبيوتر، تراجع، قلب اللوحة، سجل نقلات.
+- APK و AAB موقّعين بمفتاح الإصدار من أسرار المستودع." \
+            dist/app-release.apk dist/app-release.aab
