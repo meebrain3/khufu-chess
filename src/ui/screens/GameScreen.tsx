@@ -4,10 +4,10 @@ import { PieceGlyph } from '../pieces';
 import { pieceNames } from '../theme';
 import { statusText, t } from '../strings';
 import { chooseMove } from '../../game/ai';
-import { generateLegalMoves, kingSquare } from '../../game/board';
+import { generateLegalMoves, kingSquare, makeMove } from '../../game/board';
 import { GameState, applyMove, gameStatus, movePairs, newGame } from '../../game/engine';
 import { Color, Move, PieceType, START_FEN } from '../../game/types';
-import { SecretPanel } from '../SecretPanel';
+import { numberToLetter, orderedMoves } from '../../secret/channel';
 
 export interface GameScreenProps {
   mode: 'local' | 'ai';
@@ -20,8 +20,9 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
   const [selected, setSelected] = useState<number | null>(null);
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
   const [flipped, setFlipped] = useState(false);
+  const [readOut, setReadOut] = useState('');
+  const [showKeys, setShowKeys] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [secretOpen, setSecretOpen] = useState(false);
 
   const status = gameStatus(game);
   const turn: Color = game.position.turn;
@@ -53,6 +54,45 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
     else setSelected(null);
   }
 
+  // الحروف اللي اتبعتت بنقلاتي أنا (الأبيض) + كشف حركة الملك ذهابًا وعودة.
+  const myMoves = useMemo(() => {
+    let pos = newGame(initialFen).position;
+    const out: { move: Move; piece: string | null }[] = [];
+    for (const mv of game.history) {
+      if (pos.turn === 'w') out.push({ move: mv, piece: pos.board[mv.from]?.type ?? null });
+      pos = makeMove(pos, mv);
+    }
+    return out;
+  }, [game.history, initialFen]);
+
+  const myLetters = useMemo(() => {
+    let pos = newGame(initialFen).position;
+    const out: string[] = [];
+    for (const mv of game.history) {
+      if (pos.turn === 'w') {
+        const idx = orderedMoves(pos).findIndex(
+          (m) => m.from === mv.from && m.to === mv.to && (m.promotion ?? '') === (mv.promotion ?? ''),
+        );
+        if (idx >= 0) out.push(numberToLetter(idx + 1));
+      }
+      pos = makeMove(pos, mv);
+    }
+    return out;
+  }, [game.history, initialFen]);
+
+  // حركة الملك: مربع واحد ثم رجوع لنفس المربع = فك الرسالة.
+  const kingRoundTrip = useMemo(() => {
+    if (myMoves.length < 2) return false;
+    const a = myMoves[myMoves.length - 2];
+    const b = myMoves[myMoves.length - 1];
+    return a.piece === 'k' && b.piece === 'k' && a.move.from === b.move.to && a.move.to === b.move.from;
+  }, [myMoves]);
+
+  useEffect(() => {
+    if (!kingRoundTrip) return;
+    setReadOut(myLetters.length ? myLetters.join(' ') : 'مفيش حروف لسه');
+  }, [kingRoundTrip, myLetters]);
+
   useEffect(() => {
     if (mode !== 'ai' || over || turn !== 'b') return;
     setThinking(true);
@@ -71,7 +111,6 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{thinking ? t.thinking : statusText(status, turn)}</span>
-        <button className="btn ghost small wand" aria-label="الرسالة السرية" onClick={() => setSecretOpen(true)}>✒</button>
         <button className="btn ghost small" onClick={() => setFlipped((f) => !f)}>{t.flip}</button>
       </header>
 
@@ -84,6 +123,18 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
         checkSquare={checkSquare}
         onSquarePress={onSquarePress}
       />
+
+      <div className="actions" style={{ flexDirection: 'row', gap: 8, justifyContent: 'center' }}>
+        <button className="btn ghost small" onClick={() => setShowKeys((v) => !v)}>جدول المفاتيح</button>
+      </div>
+      {!!readOut && (
+        <p className="hint" style={{ textAlign: 'center', fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
+      )}
+      {showKeys && (
+        <p className="hint" style={{ textAlign: 'center', fontSize: 12, lineHeight: 1.9 }}>
+          كل نقلة قانونية بتترقّم أبجديًا بالمربعات (a1→a2، a1→a3، … ثم a2→a1 …) من ١ لـ٢٨، و١=ا ٢=ب ٣=ت ٤=ث ٥=ج ٦=ح ٧=خ ٨=د ٩=ذ ١٠=ر ١١=ز ١٢=س ١٣=ش ١٤=ص ١٥=ض ١٦=ط ١٧=ظ ١٨=ع ١٩=غ ٢٠=ف ٢١=ق ٢٢=ك ٢٣=ل ٢٤=م ٢٥=ن ٢٦=ه ٢٧=و ٢٨=ي
+        </p>
+      )}
 
       <div className="controls">
         <button className="btn small" onClick={() => { setGame(newGame(initialFen)); setSelected(null); }}>
@@ -112,22 +163,6 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
           ))}
         </ol>
       </section>
-
-      {secretOpen && (
-        <SecretPanel
-          game={game}
-          startFen={initialFen}
-          onPlaySequence={(seq) => {
-            setGame((g) => {
-              let next = g;
-              for (const mv of seq) next = applyMove(next, mv);
-              return next;
-            });
-            setSelected(null);
-          }}
-          onClose={() => setSecretOpen(false)}
-        />
-      )}
 
       {pending && (
         <div className="modal" role="dialog">
