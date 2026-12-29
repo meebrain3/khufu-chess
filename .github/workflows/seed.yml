@@ -13,12 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Apply newest seed archive
+      - name: Apply seed archive
         run: |
-          found=0
-          for f in $(ls seed.tar*.gz 2>/dev/null | sort); do echo "applying $f"; tar xf "$f"; found=1; done
-          if [ "$found" = "0" ]; then echo "no seed archive"; exit 0; fi
-          rm -f seed.tar*.gz
+          shopt -s nullglob
+          files=(seed.tar*.gz seed.tar)
+          if [ ${#files[@]} -eq 0 ]; then echo "no seed archive"; exit 0; fi
+          for f in "${files[@]}"; do
+            echo "applying $f"
+            tar xf "$f"
+          done
+          rm -f seed.tar*.gz seed.tar
           git config user.name ZazoBrain
           git config user.email meebrain3@gmail.com
           git add -A
