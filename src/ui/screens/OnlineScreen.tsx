@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { decodeIdToken, isNativePlatform, renderGoogleButton, signInWithGoogle } from '../../auth/google';
+import { forceFreshToken, freshToken } from '../../auth/google';
 import { clearSession, displayName, loadSession, saveSession, Session } from '../../auth/session';
 import { createMatch, joinMatch, registerPlayer } from '../../net/online';
 import { t } from '../strings';
@@ -70,12 +71,26 @@ export function OnlineScreen({ onExit, onEnter }: OnlineScreenProps) {
     }
   }
 
+
+  // أي طلب بيروح بتوكن صالح، ولو السيرفر قال إنه منتهي بنجدد ونعيد مرة واحدة.
+  async function withFreshToken<T>(call: (token: string) => Promise<T>): Promise<{ result: T; token: string }> {
+    const token = await freshToken(session?.idToken ?? null);
+    try {
+      return { result: await call(token), token };
+    } catch (e) {
+      const message = (e as Error).message ?? '';
+      if (!/expired|401|منتهي/i.test(message)) throw e;
+      const next = await forceFreshToken();
+      return { result: await call(next), token: next };
+    }
+  }
+
   async function newRoom() {
     if (!session) return;
     setError('');
     setBusy(true);
     try {
-      const match = await createMatch(session.idToken);
+      const { result: match } = await withFreshToken((tok) => createMatch(tok));
       setWaitingCode(match.roomCode);
     } catch (e) {
       setError((e as Error).message);
@@ -94,8 +109,8 @@ export function OnlineScreen({ onExit, onEnter }: OnlineScreenProps) {
     setError('');
     setBusy(true);
     try {
-      await joinMatch(session.idToken, roomCode);
-      onEnter({ code: roomCode, token: session.idToken, sub: decodeIdToken(session.idToken).sub });
+      const { token } = await withFreshToken((tok) => joinMatch(tok, roomCode));
+      onEnter({ code: roomCode, token, sub: decodeIdToken(token).sub });
     } catch (e) {
       setError((e as Error).message);
     } finally {
