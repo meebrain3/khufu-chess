@@ -2,7 +2,7 @@ import React from 'react';
 import { t } from '../strings';
 import { PieceGlyph } from '../pieces';
 
-export function HomeScreen({ onStart }: { onStart: (mode: 'local' | 'ai') => void }) {
+export function HomeScreen({ onStart, onOnline }: { onStart: (mode: 'local' | 'ai') => void; onOnline: () => void }) {
   return (
     <div className="screen home">
       <div className="crest">
@@ -13,9 +13,9 @@ export function HomeScreen({ onStart }: { onStart: (mode: 'local' | 'ai') => voi
       <div className="actions">
         <button className="btn primary" onClick={() => onStart('local')}>{t.playLocal}</button>
         <button className="btn" onClick={() => onStart('ai')}>{t.playAi}</button>
-        <button className="btn ghost" disabled>{t.playOnline}</button>
+        <button className="btn" onClick={onOnline}>{t.playOnline}</button>
       </div>
-      <p className="hint">{t.onlineSoon}</p>
+      <p className="hint">الأونلاين محتاج دخول بحساب جوجل</p>
     </div>
   );
 }
