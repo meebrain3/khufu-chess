@@ -72,7 +72,7 @@ function Horse({ p }: { p: Palette }) {
   return (
     <g>
       <Base p={p} />
-      <Path
+      <path
         d="M32 84 L34 60 C34 48 40 40 48 34 L56 28 L54 18 L62 24 L68 16 L70 30 C76 40 74 52 66 58 L64 84 Z"
         fill={p.body}
         stroke={p.stroke}

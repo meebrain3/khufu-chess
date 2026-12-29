@@ -5,9 +5,45 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
     <meta name="theme-color" content="#120F0B" />
     <title>شطرنج الملك خوفو</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #120F0B; color: #F4E6C8;
+        font-family: "Cairo", "Noto Naskh Arabic", system-ui, sans-serif; }
+      #boot { display: flex; align-items: center; justify-content: center; height: 100%;
+        flex-direction: column; gap: 10px; text-align: center; padding: 24px; }
+      #boot .t { color: #D9A928; font-size: 18px; }
+      #boot .e { color: #E88; font-size: 13px; max-width: 32em; white-space: pre-wrap; display: none; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot">
+        <div class="t">جاري تحميل شطرنج الملك خوفو…</div>
+        <div class="e" id="boot-error"></div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function fail(msg) {
+          if (shown) return;
+          shown = true;
+          var box = document.getElementById('boot-error');
+          var t = document.querySelector('#boot .t');
+          if (t) t.textContent = 'مش قادر أفتح الواجهة';
+          if (box) { box.style.display = 'block'; box.textContent = msg; }
+        }
+        window.addEventListener('error', function (e) {
+          fail((e && e.message ? e.message : 'خطأ غير معروف') + (e && e.filename ? '\n' + e.filename : ''));
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          fail('Promise: ' + ((e && e.reason && e.reason.message) || e.reason));
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.querySelector('#boot')) fail('الواجهة ما اشتغلتش بعد ٨ ثواني.');
+        }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
