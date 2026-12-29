@@ -1,48 +1,43 @@
 # شطرنج الملك خوفو · Khufu Chess
 
-لعبة شطرنج بقواعد قياسية وروح مصر القديمة: لوحة 2D مرسومة، وقطع فرعونية (فرعون، وزير، فيل، حصان، مركب، جندي).
+لعبة شطرنج فرعونية: واجهة **React + Vite**، تطبيق أندرويد **Capacitor** (كوتلن أصلي)، قواعد شطرنج قياسية بمحرك مكتوب من الأول، وبناء APK/AAB موقّع على GitHub Actions.
 
-- **أندرويد**: React Native (واجهة ريكت حقيقية) + مشروع كوتلن تحتها، APK واحد لـ 32 و 64 بت، توقيع من أسرار GitHub، وتحديث OTA للواجهة.
-- **الباك إند**: مستودع مستقل [`khufu-chess-api`](https://github.com/meebrain3/khufu-chess-api) — Cloudflare Worker + Durable Object لكل غرفة مباراة (WebSocket)، ومخطط نيون مستقل لكل لاعب يتفتح أول دخول بجوجل.
-- **المعاينة**: `web-preview/` بيشغّل نفس مكوّنات الواجهة على المتصفح.
+## الشجرة
 
-## التشغيل
-
-```bash
-npm install
-npm test            # اختبارات القواعد: perft + كش مات + تبييت + ترقية + تعادل
-npm run typecheck
-npm start           # Metro
-npm run android     # على جهاز/محاكي أندرويد
+```
+index.html            نقطة تحميل الويب
+vite.config.ts        إعداد Vite (base './' عشان WebView)
+capacitor.config.ts   إعداد Capacitor (appId: com.meebrain3.khufuchess)
+src/
+  game/               محرك الشطرنج: board, engine, ai, types
+  ui/                 Board, pieces (SVG فرعوني), screens, theme, strings
+  App.tsx, main.tsx, styles.css
+scripts/              perft + اختبارات القواعد
+android/              مشروع أندرويد كوتلن اللي Capacitor ولّده (متسجل في الريبو)
+  app/src/main/java/com/meebrain3/khufuchess/
+    MainActivity.kt        نقطة الدخول (Kotlin)
+    OtaPlugin.kt           بلسن OTA للواجهة
+    OtaUpdateManager.kt    تنزيل bundle جديد + تحقق SHA-256 + فك ضغط
+.github/workflows/android.yml  بناء موقّع + رفع APK/AAB
 ```
 
-معاينة الواجهة في المتصفح:
+## التطوير
 
 ```bash
-cd web-preview
 npm install
-npm run dev
+npm run dev        # المتصفح
+npm test           # اختبارات المحرك والقواعد
+npm run build      # bundle الإنتاج في dist/
+npx cap sync android
 ```
 
 ## البناء والتوقيع
 
-`.github/workflows/android.yml` بيبني APK و AAB على GitHub Actions من الريبو نفسه.
-الأسرار المطلوبة في المستودع:
+البناء على GitHub Actions فقط. الأسرار المطلوبة في المستودع:
+`ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`، `ANDROID_KEY_PASSWORD`.
+المخرجات: `app-release.apk` و`app-release.aab` في artifacts (وعلى الـRelease لو الدفع tag).
 
-| السر | القيمة |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | ملف الـ keystore بترميز base64 |
-| `ANDROID_KEYSTORE_PASSWORD` | كلمة سر الـ keystore |
-| `ANDROID_KEY_ALIAS` | اسم المفتاح |
-| `ANDROID_KEY_PASSWORD` | كلمة سر المفتاح |
+## OTA للواجهة
 
-من غير السر، البناء بيطلع نسخة release غير موقّعة مع تحذير.
-
-## الحالة
-
-- [x] محرّك شطرنج كامل ومختبر (perft حتى العمق 4)
-- [x] لوحة 2D وقطع فرعونية + شاشة لعب (محلي/مع الكمبيوتر) + ترقية + تراجع + تدوين النقلات
-- [x] مشروع أندرويد كوتلن + OTA + بناء وتوقيع على Actions
-- [ ] الدخول بجوجل (محتاج OAuth client لـ `com.meebrain3.khufuchess`)
-- [ ] الباك إند أونلاين + اسكيما نيون لكل لاعب
-- [ ] 3D لاحقًا
+`OtaUpdateManager` بينزّل `manifest.json` فيه `{version, url, sha256}`، ينزّل zip الواجهة،
+يتأكد من البصمة، ويفك الضغط في `filesDir/ota/<version>`. النسخة الجاهزة بتتقرأ من `OtaPlugin`.

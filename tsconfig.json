@@ -1,18 +1,16 @@
 {
   "compilerOptions": {
-    "target": "ESNext",
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "module": "ESNext",
-    "lib": ["ESNext", "DOM"],
+    "moduleResolution": "Bundler",
     "jsx": "react-jsx",
-    "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
-    "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true,
     "skipLibCheck": true,
+    "esModuleInterop": true,
     "resolveJsonModule": true,
-    "types": ["react", "node"]
+    "isolatedModules": true
   },
-  "include": ["src", "scripts", "index.js"],
-  "exclude": ["node_modules", "web-preview", "android"]
+  "include": ["src", "scripts", "vite.config.ts", "capacitor.config.ts"]
 }

@@ -1,12 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { PieceGlyph } from './pieces';
-import { colors, filesArabic, ranksArabic } from './theme';
+import { filesArabic, ranksArabic } from './theme';
 import { Color, Move, Piece, Position, Square } from '../game/types';
 
 export interface BoardProps {
   position: Position;
-  size: number;
   orientation?: Color;
   selected?: Square | null;
   targets?: Square[];
@@ -15,11 +13,11 @@ export interface BoardProps {
   onSquarePress?: (sq: Square) => void;
 }
 
-const indexOf = (file: number, rank: number) => rank * 8 + file;
+const fileOf = (sq: number) => sq & 7;
+const rankOf = (sq: number) => sq >> 3;
 
 export function Board({
   position,
-  size,
   orientation = 'w',
   selected = null,
   targets = [],
@@ -27,118 +25,37 @@ export function Board({
   checkSquare = null,
   onSquarePress,
 }: BoardProps) {
-  const labelSize = Math.max(10, Math.round(size * 0.028));
-  const square = Math.floor((size - labelSize * 2) / 8);
-  const boardSize = square * 8;
-
-  const ranks = orientation === 'w' ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
-  const files = orientation === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+  const targetSet = new Set(targets);
+  const squares: number[] = [];
+  for (let r = 7; r >= 0; r -= 1) {
+    for (let f = 0; f < 8; f += 1) squares.push(r * 8 + f);
+  }
+  const ordered = orientation === 'w' ? squares : [...squares].reverse();
 
   return (
-    <View style={[styles.frame, { width: boardSize + labelSize * 2 + 16, padding: 8, direction: 'ltr' }]}>
-      <View style={[styles.cornerRow, { width: boardSize }]}>
-        {Array.from({ length: 8 }).map((_, i) => (
-          <View key={`top-${i}`} style={styles.glyphMark} />
-        ))}
-      </View>
-
-      <View style={{ flexDirection: 'row' }}>
-        <View style={[styles.labels, { width: labelSize }]}>
-          {ranks.map((r) => (
-            <View key={`r${r}`} style={{ height: square, justifyContent: 'center' }}>
-              <Text style={[styles.label, { fontSize: labelSize }]}>{ranksArabic[r]}</Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={{ width: boardSize, height: boardSize, borderWidth: 2, borderColor: colors.gold }}>
-          {ranks.map((rank) => (
-            <View key={`rank-${rank}`} style={{ flexDirection: 'row' }}>
-              {files.map((file) => {
-                const sq = indexOf(file, rank);
-                const piece: Piece | null = position.board[sq] ?? null;
-                const isLight = (file + rank) % 2 === 1;
-                const isSelected = selected === sq;
-                const isTarget = targets.includes(sq);
-                const isLast = lastMove ? lastMove.from === sq || lastMove.to === sq : false;
-                const isCheck = checkSquare === sq;
-                return (
-                  <Pressable
-                    key={`sq-${sq}`}
-                    onPress={() => onSquarePress?.(sq)}
-                    style={[
-                      styles.square,
-                      {
-                        width: square,
-                        height: square,
-                        backgroundColor: isLight ? colors.sandLight : colors.sandDark,
-                      },
-                      isLast && styles.lastMove,
-                      isSelected && styles.selected,
-                      isCheck && styles.check,
-                    ]}
-                  >
-                    {isTarget ? (
-                      <View
-                        style={[
-                          styles.target,
-                          {
-                            width: piece ? square * 0.9 : square * 0.26,
-                            height: piece ? square * 0.9 : square * 0.26,
-                            borderRadius: piece ? square * 0.12 : square * 0.2,
-                            borderWidth: piece ? 3 : 0,
-                          },
-                        ]}
-                      />
-                    ) : null}
-                    {piece ? <PieceGlyph type={piece.type} color={piece.color} size={square * 0.98} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-
-        <View style={[styles.labels, { width: labelSize }]}>
-          {ranks.map((r) => (
-            <View key={`r2-${r}`} style={{ height: square }} />
-          ))}
-        </View>
-      </View>
-
-      <View style={[styles.fileRow, { width: boardSize }]}>
-        {files.map((f) => (
-          <View key={`f${f}`} style={{ width: square, alignItems: 'center' }}>
-            <Text style={[styles.label, { fontSize: labelSize }]}>{filesArabic[f]}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
+    <div className="board" role="grid" aria-label="رقعة الشطرنج">
+      {ordered.map((sq) => {
+        const file = fileOf(sq);
+        const rank = rankOf(sq);
+        const dark = (file + rank) % 2 === 0;
+        const piece: Piece | null = position.board[sq] ?? null;
+        const isLast = Boolean(lastMove && (lastMove.from === sq || lastMove.to === sq));
+        const cls = ['square', dark ? 'dark' : 'light',
+          selected === sq ? 'selected' : '',
+          isLast ? 'last' : '',
+          checkSquare === sq ? 'check' : '',
+          targetSet.has(sq) ? (piece ? 'capture' : 'target') : ''].filter(Boolean).join(' ');
+        const showFile = orientation === 'w' ? rank === 0 : rank === 7;
+        const showRank = orientation === 'w' ? file === 0 : file === 7;
+        return (
+          <button key={sq} type="button" className={cls} onClick={() => onSquarePress?.(sq)}>
+            {showRank && <span className="coord rank">{ranksArabic[rank]}</span>}
+            {showFile && <span className="coord file">{filesArabic[file]}</span>}
+            {piece && <PieceGlyph type={piece.type} color={piece.color} size={40} />}
+            {targetSet.has(sq) && !piece && <span className="dot" />}
+          </button>
+        );
+      })}
+    </div>
   );
 }
-
-const styles = StyleSheet.create({
-  frame: {
-    backgroundColor: colors.stone,
-    borderRadius: 10,
-    borderWidth: 3,
-    borderColor: colors.goldDim,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cornerRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  glyphMark: {
-    width: 8,
-    height: 8,
-    backgroundColor: colors.gold,
-    transform: [{ rotate: '45deg' }],
-  },
-  labels: { justifyContent: 'flex-start', alignItems: 'center' },
-  label: { color: colors.gold, fontWeight: '700' },
-  fileRow: { flexDirection: 'row', marginTop: 4 },
-  square: { alignItems: 'center', justifyContent: 'center' },
-  lastMove: { borderWidth: 2, borderColor: colors.turquoise },
-  selected: { borderWidth: 3, borderColor: colors.gold },
-  check: { borderWidth: 3, borderColor: colors.blood },
-  target: { position: 'absolute', backgroundColor: 'rgba(42,157,143,0.45)', borderColor: colors.turquoise },
-});

@@ -1,14 +1,15 @@
 package com.meebrain3.khufuchess
 
-import com.facebook.react.ReactActivity
-import com.facebook.react.ReactActivityDelegate
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
-import com.facebook.react.defaults.DefaultReactActivityDelegate
+import android.os.Bundle
+import com.getcapacitor.BridgeActivity
 
-class MainActivity : ReactActivity() {
-
-    override fun getMainComponentName(): String = "KhufuChess"
-
-    override fun createReactActivityDelegate(): ReactActivityDelegate =
-        DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+/**
+ * شطرنج الملك خوفو — نقطة الدخول الأصلية.
+ * Capacitor بيشغّل واجهة React داخل WebView، والـOTA في OtaPlugin/OtaUpdateManager.
+ */
+class MainActivity : BridgeActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        registerPlugin(OtaPlugin::class.java)
+        super.onCreate(savedInstanceState)
+    }
 }

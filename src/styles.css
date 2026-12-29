@@ -1,0 +1,65 @@
+:root {
+  --night: #120F0B;
+  --stone: #1E1913;
+  --papyrus: #F4E6C8;
+  --sand-light: #EAD3A4;
+  --sand-dark: #C08A4E;
+  --gold: #D9A928;
+  --ink: #231A10;
+  --muted: #B9A986;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(circle at 50% 0%, #2a2116 0%, var(--night) 60%);
+  color: var(--papyrus);
+  font-family: "Cairo", "Noto Naskh Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.screen { min-height: 100%; display: flex; flex-direction: column; align-items: center; padding: 18px 14px 28px; gap: 14px; }
+.home { justify-content: center; text-align: center; gap: 10px; }
+.home h1 { font-size: 26px; margin: 6px 0 0; color: var(--gold); letter-spacing: 0.5px; }
+.tagline { color: var(--muted); margin: 0; font-size: 14px; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+.crest { filter: drop-shadow(0 6px 18px rgba(217,169,40,.25)); }
+.actions { display: flex; flex-direction: column; gap: 10px; width: min(340px, 86vw); margin-top: 18px; }
+.btn {
+  appearance: none; border: 1px solid rgba(217,169,40,.35); background: rgba(244,230,200,.06);
+  color: var(--papyrus); padding: 13px 16px; border-radius: 12px; font: inherit; font-size: 16px;
+}
+.btn.primary { background: linear-gradient(180deg, #E7B93B, #B8860B); color: #1b1409; font-weight: 700; border-color: #E7B93B; }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.small { padding: 8px 12px; font-size: 14px; }
+.btn:disabled { opacity: .4; }
+.btn:active { transform: translateY(1px); }
+.topbar { width: min(430px, 100%); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.status { font-size: 14px; color: var(--gold); text-align: center; flex: 1; }
+.board {
+  width: min(430px, 92vw); aspect-ratio: 1 / 1; display: grid;
+  grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+  border: 3px solid var(--gold); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 14px 40px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.35);
+}
+.square { position: relative; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; cursor: pointer; }
+.square.light { background: var(--sand-light); }
+.square.dark { background: var(--sand-dark); }
+.square.last { box-shadow: inset 0 0 0 3px rgba(31,58,95,.35); }
+.square.selected { box-shadow: inset 0 0 0 4px var(--gold); }
+.square.check { background: #a33; }
+.square .dot { width: 26%; height: 26%; border-radius: 50%; background: rgba(35,26,16,.35); }
+.square.capture::after { content: ""; position: absolute; inset: 6%; border: 4px solid rgba(140,47,31,.55); border-radius: 50%; }
+.square svg { width: 88%; height: 88%; pointer-events: none; }
+.coord { position: absolute; font-size: 9px; color: rgba(35,26,16,.55); }
+.coord.rank { top: 2px; right: 3px; }
+.coord.file { bottom: 1px; left: 3px; }
+.controls { display: flex; gap: 10px; }
+.moves { width: min(430px, 92vw); background: rgba(244,230,200,.05); border: 1px solid rgba(217,169,40,.18); border-radius: 12px; padding: 10px 12px; max-height: 26vh; overflow: auto; }
+.moves h2 { font-size: 14px; margin: 0 0 6px; color: var(--gold); font-weight: 600; }
+.moves ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.moves li { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 6px; color: var(--papyrus); }
+.moves .num { color: var(--muted); }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.modal-card { background: var(--stone); border: 1px solid rgba(217,169,40,.35); border-radius: 16px; padding: 18px; text-align: center; }
+.promo-row { display: flex; gap: 8px; margin: 10px 0; }
+.promo { background: rgba(244,230,200,.07); border: 1px solid rgba(217,169,40,.25); border-radius: 10px; padding: 8px; color: var(--papyrus); display: flex; flex-direction: column; align-items: center; font-size: 12px; }
