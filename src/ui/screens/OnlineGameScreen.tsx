@@ -1,22 +1,38 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from '../Board';
 import { t } from '../strings';
-import { generateLegalMoves, parseFEN } from '../../game/board';
-import { Move } from '../../game/types';
-import { RoomClient, RoomView } from '../../net/online';
+import { generateLegalMoves, makeMove, parseFEN } from '../../game/board';
+import { Move, START_FEN } from '../../game/types';
+import { RoomClient, RoomView, roomState } from '../../net/online';
+import { forceFreshToken, freshToken } from '../../auth/google';
 import { decryptMessage, encryptMessage } from '../../secret/channel';
+import { decodeLetters, numberToLetter, orderedMoves } from '../../secret/channel';
+
+interface ChatMessage {
+  mine: boolean;
+  cipher?: string;
+  text?: string;
+}
 
 export interface OnlineGameScreenProps {
   code: string;
   token: string;
   sub: string;
   onExit: () => void;
+  /** لما مفيش خصم، اللاعب يقدر يكمل ضد الكمبيوتر بدل ما يقف. */
+  onPlayComputer?: () => void;
 }
 
 function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s);
+}
+
+function squareName(index: number): string {
+  const file = 'abcdefgh'[index % 8] ?? '?';
+  const rank = 8 - Math.floor(index / 8);
+  return `${file}${rank}`;
 }
 
 function fromBase64(text: string): Uint8Array {
@@ -26,33 +42,51 @@ function fromBase64(text: string): Uint8Array {
   return out;
 }
 
-export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenProps) {
+export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: OnlineGameScreenProps) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [error, setError] = useState('');
+  const [readOut, setReadOut] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
-  const [messages, setMessages] = useState<{ mine: boolean; text: string }[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [lockedCount, setLockedCount] = useState(0);
   const [draft, setDraft] = useState('');
   const [secret, setSecret] = useState('');
-  const [chatOpen, setChatOpen] = useState(false);
+  const [panel, setPanel] = useState<'none' | 'chat' | 'secret'>('none');
+  const [secretCode, setSecretCode] = useState('');
+  const [secretError, setSecretError] = useState('');
+  const [secretBusy, setSecretBusy] = useState(false);
   const clientRef = useRef<RoomClient | null>(null);
+  const sentAtFenRef = useRef<string>('');
   const secretRef = useRef('');
   secretRef.current = secret;
 
   useEffect(() => {
-    const client = new RoomClient(code, token, {
+    const client = new RoomClient(code, async () => {
+      try {
+        return await freshToken();
+      } catch {
+        return token;
+      }
+    }, {
       onState: (next) => setRoom(next),
       onError: (message) => setError(message),
+      onClose: (closeCode) => {
+        if (closeCode !== 1000) {
+          // السوكيت بيقفل لما توكن جوجل يخلص — بنجدد ونرجع نتصل.
+          void forceFreshToken().catch(() => undefined);
+        }
+      },
       onChat: async (_from, data) => {
-        if (!secretRef.current) {
-          setMessages((prev) => [...prev, { mine: false, text: 'رسالة مشفّرة — اكتب الكود السري عشان تفتحها' }]);
-          return;
+        const cipher = data;
+        let text: string | undefined;
+        if (secretRef.current) {
+          try {
+            text = await decryptMessage(fromBase64(cipher), secretRef.current);
+          } catch {
+            text = undefined;
+          }
         }
-        try {
-          const text = await decryptMessage(fromBase64(data), secretRef.current);
-          setMessages((prev) => [...prev, { mine: false, text }]);
-        } catch {
-          setMessages((prev) => [...prev, { mine: false, text: 'مش قادر أفتح الرسالة — الكود غلط؟' }]);
-        }
+        setMessages((prev) => [...prev, { mine: false, cipher, text }]);
       },
     });
     clientRef.current = client;
@@ -60,10 +94,55 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
     return () => client.close();
   }, [code, token]);
 
+  // أول ما اللاعب يكتب الكود السري، بنحاول نفتح كل الرسائل المقفولة تلقائيًا.
+  useEffect(() => {
+    const code = secret.trim();
+    if (!code) {
+      setLockedCount(0);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const opened = new Map<string, string>();
+      let failed = 0;
+      for (const m of messages) {
+        if (m.mine || m.text || !m.cipher) continue;
+        try {
+          opened.set(m.cipher, await decryptMessage(fromBase64(m.cipher), code));
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!alive) return;
+      setLockedCount(failed);
+      if (opened.size) {
+        setMessages((prev) => prev.map((m) => (m.cipher && opened.has(m.cipher) ? { ...m, text: opened.get(m.cipher) } : m)));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [secret, messages]);
+
+  // آخر رسالة جاية من الخصم بعد ما الكود يفتحها.
+  const incomingSecret = useMemo(() => {
+    const opened = messages.filter((m) => !m.mine && m.text);
+    return opened.length ? opened[opened.length - 1].text ?? '' : '';
+  }, [messages]);
+
   const position = useMemo(() => (room ? parseFEN(room.fen) : null), [room]);
-  const myColor = room?.white?.sub === sub ? 'w' : 'b';
+  // لوني من حالة الغرفة نفسها: أول واحد فتح الغرفة = أبيض، والتاني = أسود.
+  const myColor: 'w' | 'b' | null = !room
+    ? null
+    : room.white?.sub === sub
+      ? 'w'
+      : room.black?.sub === sub
+        ? 'b'
+        : null;
   const opponent = myColor === 'w' ? room?.black : room?.white;
-  const myTurn = !!room && room.status === 'playing' && room.turn === myColor;
+  // الغرفة المستنية لسه فيها لعب: الأبيض (اللي فتحها) بيلعب وهو مستني.
+  const playable = !!room && (room.status === 'playing' || room.status === 'waiting');
+  const myTurn = !!room && !!myColor && playable && room.turn === myColor;
 
   const targets = useMemo(() => {
     if (!position || selected === null) return [];
@@ -71,7 +150,21 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   }, [position, selected]);
 
   function onSquarePress(sq: number) {
-    if (!position || !myTurn) return;
+    if (!position) return;
+    // لمسة على قطعة من قطعي بتحددها دايمًا (حتى لو الدور مش دوري) عشان اللاعب يحس باللمسة،
+    // وبنقول له سبب إن النقلة مش متاحة بدل ما اللمس يبقى من غير أي رد فعل.
+    if (!myTurn) {
+      const mine = myColor ? position.board[sq] : null;
+      if (mine && mine.color === myColor) {
+        setSelected(sq);
+        setError(
+          room?.status === 'waiting'
+            ? 'مستنيين الخصم يدخل بالكود'
+            : `دور الخصم دلوقتي — مستنيين نقلته`,
+        );
+      }
+      return;
+    }
     if (selected !== null) {
       const moves = generateLegalMoves(position).filter((m) => m.from === selected && m.to === sq);
       if (moves.length === 1) {
@@ -92,12 +185,19 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
 
   async function sendMessage() {
     const text = draft.trim();
-    if (!text || !secret) return;
+    if (!text) return;
+    if (!secret.trim()) {
+      setError('اكتب كود التشفير الأول عشان الرسالة تتشفّر قبل ما تتبعت');
+      return;
+    }
+    setError('');
     try {
-      const cipher = toBase64(await encryptMessage(text, secret));
+      const cipher = toBase64(await encryptMessage(text, secret.trim()));
       if (clientRef.current?.chat(cipher)) {
-        setMessages((prev) => [...prev, { mine: true, text }]);
+        setMessages((prev) => [...prev, { mine: true, cipher, text }]);
         setDraft('');
+      } else {
+        setError('مش قادر أبعت دلوقتي — جرّب تاني');
       }
     } catch (e) {
       setError((e as Error).message);
@@ -106,8 +206,12 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
 
   const statusText = !room
     ? 'بنوصّل بالغرفة…'
-    : room.status === 'waiting'
-      ? 'مستنيين الخصم يدخل بالكود'
+    : !myColor
+      ? 'مش لاعب في الغرفة دي'
+      : room.status === 'waiting'
+        ? room.turn === myColor
+          ? 'دورك — الخصم لسه مجاش'
+          : 'مستنيين الخصم يدخل بالكود'
       : room.status === 'finished'
         ? room.result?.winner === myColor
           ? 'كسبت!'
@@ -118,20 +222,63 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
           ? 'دورك'
           : 'دور الخصم';
 
+  // حروف رسالتي: كل نقلة أنا لعبتها -> رقمها في الترتيب -> حرفها.
+  const myLetters = useMemo(() => {
+    const moves = room?.moves ?? [];
+    if (!moves.length || !myColor) return [] as string[];
+    return decodeLetters(moves, START_FEN, myColor).numbers.map(numberToLetter);
+  }, [room?.moves, myColor]);
+
+  // حركة الملك (مربع واحد ورجوع) = فك الرسالة.
+  const kingRoundTrip = useMemo(() => {
+    const moves = room?.moves ?? [];
+    if (moves.length < 3 || !myColor) return false;
+    let pos = parseFEN(START_FEN);
+    const mine: { move: { from: number; to: number }; piece: string | null }[] = [];
+    for (const mv of moves) {
+      if (pos.turn === myColor) mine.push({ move: mv, piece: pos.board[mv.from]?.type ?? null });
+      pos = makeMove(pos, mv as never);
+    }
+    if (mine.length < 2) return false;
+    const a = mine[mine.length - 2];
+    const b = mine[mine.length - 1];
+    return a.piece === 'k' && b.piece === 'k' && a.move.from === b.move.to && a.move.to === b.move.from;
+  }, [room?.moves, myColor]);
+
+  useEffect(() => {
+    if (!kingRoundTrip) return;
+    setReadOut(myLetters.length ? myLetters.join(' ') : 'مفيش حروف لسه');
+  }, [kingRoundTrip, myLetters]);
+
   return (
     <div className="screen game">
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{statusText}</span>
-        <button className="btn ghost small" aria-label="الرسائل السرية" onClick={() => setChatOpen((v) => !v)}>✒</button>
+        <span className="status" />
       </header>
+
+      <div className="actions" style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <button
+          className={`btn small${panel === 'chat' ? ' primary' : ''}`}
+          onClick={() => setPanel((p) => (p === 'chat' ? 'none' : 'chat'))}
+        >
+          الشات
+        </button>
+        <button
+          className={`btn small${panel === 'secret' ? ' primary' : ''}`}
+          onClick={() => setPanel((p) => (p === 'secret' ? 'none' : 'secret'))}
+        >
+          إرسال النقلات
+        </button>
+      </div>
 
       <p className="hint">غرفة <span dir="ltr">{code}</span> · الخصم: {opponent?.name ?? 'لسه مجاش'}</p>
 
       {position && (
         <Board
           position={position}
-          orientation={myColor}
+          orientation={myColor ?? 'w'}
           selected={selected}
           targets={targets}
           lastMove={room?.lastMove ? ({ from: room.lastMove.from, to: room.lastMove.to } as Move) : null}
@@ -141,6 +288,9 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       )}
 
       <div className="controls">
+        {!opponent && onPlayComputer && (
+          <button className="btn small" onClick={onPlayComputer}>العب ضد الكمبيوتر</button>
+        )}
         <button className="btn small" disabled={!room || room.status !== 'playing'} onClick={() => clientRef.current?.offerDraw()}>
           عرض تعادل
         </button>
@@ -149,22 +299,52 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         </button>
       </div>
 
-      {chatOpen && (
-        <div className="moves" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2>الرسائل السرية</h2>
+      {panel === 'chat' && (
+        <div className="chat">
+          <div className="chat-head">
+            <span>الشات</span>
+            <span className="chat-lock-note">{secret.trim() ? 'مشفّر بكودكم' : 'الرسائل مقفولة لحد ما تكتب الكود'}</span>
+          </div>
           <label className="field">
-            <span>الكود السري (متفقين عليه بره)</span>
-            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="••••" />
+            <span>كود التشفير (متفقين عليه بره اللعبة)</span>
+            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="••••" dir="ltr" />
           </label>
-          <div style={{ maxHeight: 140, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {!!lockedCount && secret.trim() && <p className="hint">الكود ده مش بيفتح {lockedCount} رسالة — اتأكد إنه نفس كود خصمك.</p>}
+          <div className="chat-list">
+            {messages.length === 0 && <p className="hint">لسه مفيش رسائل.</p>}
             {messages.map((m, i) => (
-              <p key={i} style={{ margin: 0, fontSize: 14, opacity: m.mine ? 0.85 : 1 }}>
-                {m.mine ? 'أنا: ' : 'الخصم: '}{m.text}
-              </p>
+              <div key={i} className={`bubble ${m.mine ? 'mine' : 'theirs'}${m.text ? '' : ' locked'}`}>
+                {m.text ? m.text : (
+                  <span className="locked-line">
+                    <span aria-hidden="true">🔒</span> رسالة مقفولة
+                  </span>
+                )}
+              </div>
             ))}
           </div>
-          <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder="اكتب رسالتك…" />
-          <button className="btn small" onClick={sendMessage} disabled={!secret}>ابعت مشفّرة</button>
+          <div className="chat-send">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              rows={1}
+              placeholder="اكتب رسالة…"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendMessage();
+                }
+              }}
+            />
+            <button className="btn small" onClick={sendMessage} disabled={!draft.trim()}>ابعت</button>
+          </div>
+        </div>
+      )}
+
+      {panel === 'secret' && (
+        <div className="chat">
+          {!!readOut && (
+            <p className="hint" style={{ fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
+          )}
         </div>
       )}
 
