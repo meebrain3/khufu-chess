@@ -29,8 +29,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Bundle JS (surfaces metro errors)
-        run: npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output /tmp/index.android.bundle --assets-dest /tmp/res
       - name: Draw launcher icons
         run: |
           python3 -m pip install --quiet pillow
@@ -38,6 +36,9 @@ jobs:
 
       - name: Install JS dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Bundle JS (surfaces metro errors)
+        run: npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output /tmp/index.android.bundle --assets-dest /tmp/res
 
       - name: Chess rules and move-generation tests
         run: npm test
