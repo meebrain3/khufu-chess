@@ -307,7 +307,7 @@ export async function encodeMessageInMoves(
       pos = makeMove(pos, legal[0]);
       continue;
     }
-    if (legal.length === 0) throw new Error('الدور خلص قبل ما الرسالة تخلص');
+    if (legal.length === 0) throw new Error('الرسالة طويلة على المباراة دي — جرّب رسالة أقصر');
     const radix = BigInt(legal.length);
     const digit = Number(value % radix);
     value /= radix;
