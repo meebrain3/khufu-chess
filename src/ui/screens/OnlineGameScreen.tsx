@@ -4,7 +4,7 @@ import { t } from '../strings';
 import { generateLegalMoves, parseFEN } from '../../game/board';
 import { Move } from '../../game/types';
 import { RoomClient, RoomView } from '../../net/online';
-import { decryptMessage, encryptMessage } from '../../secret/channel';
+import { decryptMessage, encodeMessageInMoves, encryptMessage } from '../../secret/channel';
 
 interface ChatMessage {
   mine: boolean;
@@ -25,6 +25,12 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
+function squareName(index: number): string {
+  const file = 'abcdefgh'[index % 8] ?? '?';
+  const rank = 8 - Math.floor(index / 8);
+  return `${file}${rank}`;
+}
+
 function fromBase64(text: string): Uint8Array {
   const bin = atob(text);
   const out = new Uint8Array(bin.length);
@@ -40,7 +46,12 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [lockedCount, setLockedCount] = useState(0);
   const [draft, setDraft] = useState('');
   const [secret, setSecret] = useState('');
-  const [chatOpen, setChatOpen] = useState(false);
+  const [panel, setPanel] = useState<'none' | 'chat' | 'secret'>('none');
+  const [secretCode, setSecretCode] = useState('');
+  const [secretText, setSecretText] = useState('');
+  const [secretError, setSecretError] = useState('');
+  const [secretBusy, setSecretBusy] = useState(false);
+  const [secretMoves, setSecretMoves] = useState<{ label: string; n: number }[]>([]);
   const clientRef = useRef<RoomClient | null>(null);
   const secretRef = useRef('');
   secretRef.current = secret;
@@ -167,8 +178,23 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{statusText}</span>
-        <button className="btn ghost small" aria-label="الشات" onClick={() => setChatOpen((v) => !v)}>💬</button>
+        <span className="status" />
       </header>
+
+      <div className="actions" style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <button
+          className={`btn small${panel === 'chat' ? ' primary' : ''}`}
+          onClick={() => setPanel((p) => (p === 'chat' ? 'none' : 'chat'))}
+        >
+          الشات
+        </button>
+        <button
+          className={`btn small${panel === 'secret' ? ' primary' : ''}`}
+          onClick={() => setPanel((p) => (p === 'secret' ? 'none' : 'secret'))}
+        >
+          إرسال النقلات
+        </button>
+      </div>
 
       <p className="hint">غرفة <span dir="ltr">{code}</span> · الخصم: {opponent?.name ?? 'لسه مجاش'}</p>
 
@@ -193,7 +219,7 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         </button>
       </div>
 
-      {chatOpen && (
+      {panel === 'chat' && (
         <div className="chat">
           <div className="chat-head">
             <span>الشات</span>
@@ -231,6 +257,60 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
             />
             <button className="btn small" onClick={sendMessage} disabled={!draft.trim()}>ابعت</button>
           </div>
+        </div>
+      )}
+
+      {panel === 'secret' && (
+        <div className="chat">
+          <div className="chat-head">
+            <span>رسالة سرية في النقلات</span>
+            <span className="chat-lock-note">بتتحوّل لنقلات قانونية</span>
+          </div>
+          <label className="field">
+            <span>كود التشفير</span>
+            <input value={secretCode} onChange={(e) => setSecretCode(e.target.value)} placeholder="••••" dir="ltr" />
+          </label>
+          <textarea
+            value={secretText}
+            onChange={(e) => setSecretText(e.target.value)}
+            rows={2}
+            placeholder="اكتب الرسالة اللي عايز تبعتها في النقلات…"
+          />
+          <button
+            className="btn small"
+            disabled={secretBusy || !secretCode.trim() || !secretText.trim() || !room}
+            onClick={async () => {
+              setSecretError('');
+              setSecretBusy(true);
+              try {
+                const seq = await encodeMessageInMoves(secretText, secretCode.trim(), room?.fen);
+                setSecretMoves(
+                  seq.map((m, i) => ({
+                    label: `${squareName(m.from)}→${squareName(m.to)}`,
+                    n: i + 1,
+                  })),
+                );
+              } catch (e) {
+                setSecretMoves([]);
+                setSecretError((e as Error).message);
+              } finally {
+                setSecretBusy(false);
+              }
+            }}
+          >
+            {secretBusy ? '…' : 'ولّد النقلات'}
+          </button>
+          {!!secretMoves.length && (
+            <div style={{ maxHeight: 160, overflow: 'auto', fontSize: 13, lineHeight: 1.9 }}>
+              <p className="hint">{secretMoves.length} نقلة — امشيها بالترتيب من دورك:</p>
+              {secretMoves.map((m) => (
+                <span key={m.n} style={{ display: 'inline-block', marginInlineEnd: 8 }}>
+                  <b>{m.n}</b> {m.label}
+                </span>
+              ))}
+            </div>
+          )}
+          {!!secretError && <p className="error">{secretError}</p>}
         </div>
       )}
 
