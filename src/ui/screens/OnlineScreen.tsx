@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { decodeIdToken, signInWithGoogle } from '../../auth/google';
+import React, { useEffect, useRef, useState } from 'react';
+import { decodeIdToken, isNativePlatform, renderGoogleButton, signInWithGoogle } from '../../auth/google';
 import { clearSession, displayName, loadSession, saveSession, Session } from '../../auth/session';
 import { createMatch, joinMatch, registerPlayer } from '../../net/online';
 import { t } from '../strings';
@@ -15,21 +15,57 @@ export function OnlineScreen({ onExit, onEnter }: OnlineScreenProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [waitingCode, setWaitingCode] = useState('');
+  const native = isNativePlatform();
+  const googleBtn = useRef<HTMLDivElement>(null);
 
-  async function signIn() {
+  useEffect(() => {
+    if (session || native) return;
+    const el = googleBtn.current;
+    if (!el) return;
+    let alive = true;
+    renderGoogleButton(
+      el,
+      (profile) => {
+        if (!alive) return;
+        void completeSignIn(profile.idToken, profile.email, profile.name);
+      },
+      (err) => {
+        if (alive) setError(err.message);
+      },
+    ).catch((err: Error) => {
+      if (alive) setError(err.message);
+    });
+    return () => {
+      alive = false;
+      if (el) el.innerHTML = '';
+    };
+  }, [session, native]);
+
+  async function completeSignIn(idToken: string, email: string | null, name: string | null) {
     setError('');
     setBusy(true);
     try {
-      const profile = await signInWithGoogle();
-      const next: Session = { idToken: profile.idToken, email: profile.email, name: profile.name };
+      const next: Session = { idToken, email, name };
       saveSession(next);
-      const player = await registerPlayer(profile.idToken);
+      const player = await registerPlayer(idToken);
       const withPlayer = { ...next, playerId: player.playerId, schemaName: player.schemaName };
       saveSession(withPlayer);
       setSession(withPlayer);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signIn() {
+    setError('');
+    setBusy(true);
+    try {
+      const profile = await signInWithGoogle();
+      await completeSignIn(profile.idToken, profile.email, profile.name);
+    } catch (e) {
+      setError((e as Error).message);
       setBusy(false);
     }
   }
@@ -74,7 +110,11 @@ export function OnlineScreen({ onExit, onEnter }: OnlineScreenProps) {
         <>
           <p className="tagline">سجّل بحساب جوجل عشان نعمل لك سكيما خاصة بيك ونلاقيك في الغرف.</p>
           <div className="actions">
-            <button className="btn primary" disabled={busy} onClick={signIn}>{busy ? '…' : t.signIn}</button>
+            {native ? (
+              <button className="btn primary" disabled={busy} onClick={signIn}>{busy ? '…' : t.signIn}</button>
+            ) : (
+              <div ref={googleBtn} style={{ display: 'flex', justifyContent: 'center' }} />
+            )}
             <button className="btn ghost" onClick={onExit}>{t.back}</button>
           </div>
         </>
