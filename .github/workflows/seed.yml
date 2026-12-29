@@ -15,10 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply newest seed archive
         run: |
-          f=$(ls -t seed.tar*.gz 2>/dev/null | head -1)
-          if [ -z "$f" ]; then echo "no seed archive"; exit 0; fi
-          echo "applying $f"
-          tar xf "$f"
+          found=0
+          for f in $(ls seed.tar*.gz 2>/dev/null | sort); do echo "applying $f"; tar xf "$f"; found=1; done
+          if [ "$found" = "0" ]; then echo "no seed archive"; exit 0; fi
           rm -f seed.tar*.gz
           git config user.name ZazoBrain
           git config user.email meebrain3@gmail.com
