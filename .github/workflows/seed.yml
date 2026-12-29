@@ -1,8 +1,37 @@
-name: Seed layout
+name: Seed sync
+
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
-  noop:
+  sync:
     runs-on: ubuntu-latest
     steps:
-      - run: echo disabled
+      - uses: actions/checkout@v4
+      - name: Check for seed archive
+        id: check
+        run: |
+          if [ -f seed.tar.gz ]; then echo "found=yes" >> "$GITHUB_OUTPUT"; else echo "found=no" >> "$GITHUB_OUTPUT"; fi
+      - name: Apply seed archive
+        if: steps.check.outputs.found == 'yes'
+        run: |
+          tar xf seed.tar.gz ./.seed-delete 2>/dev/null || true
+          if [ -f .seed-delete ]; then
+            while read -r p; do
+              [ -z "$p" ] && continue
+              git rm -rq --ignore-unmatch "$p" || true
+              rm -rf "$p"
+            done < .seed-delete
+          fi
+          tar xf seed.tar.gz
+          rm -f seed.tar.gz .seed-delete
+          git config user.name ZazoBrain
+          git config user.email meebrain3@gmail.com
+          git add -A
+          git commit -m "Sync tree: React + Vite + Capacitor" || true
+          git push
