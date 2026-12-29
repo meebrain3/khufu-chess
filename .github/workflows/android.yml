@@ -2,13 +2,12 @@ name: Android release
 
 on:
   push:
-    tags: ['v*']
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,23 +24,17 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Draw launcher icons
-        run: |
-          python3 -m pip install --quiet pillow
-          python3 scripts/make_icons.py
-
       - name: Install JS dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Bundle JS (surfaces metro errors)
-        run: npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output /tmp/index.android.bundle --assets-dest /tmp/res
-
-      - name: Chess rules and move-generation tests
+      - name: Chess engine tests
         run: npm test
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Sync Capacitor
+        run: npx cap sync android
 
       - name: Prepare signing keystore
         env:
@@ -50,35 +43,32 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/khufu-release.keystore"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/khufu-release.keystore" >> "$GITHUB_ENV"
-            echo "Release will be signed with the keystore from Actions secrets."
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is missing - building an unsigned release."
           fi
 
-      - name: Build release APK and AAB
-        working-directory: android
+      - name: Build APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease bundleRelease --no-daemon --stacktrace
-
-      - name: Collect artifacts
         run: |
-          mkdir -p artifacts
-          cp android/app/build/outputs/apk/release/*.apk artifacts/ || true
-          cp android/app/build/outputs/bundle/release/*.aab artifacts/ || true
-          ls -lh artifacts
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Collect outputs
+        run: |
+          mkdir -p out
+          find android/app/build/outputs -name '*.apk' -exec cp {} out/ \;
+          find android/app/build/outputs -name '*.aab' -exec cp {} out/ \;
+          ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: khufu-chess-release
-          path: artifacts/*
-          if-no-files-found: error
+          path: out/*
 
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/*
-          generate_release_notes: true
+          files: out/*
