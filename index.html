@@ -38,10 +38,24 @@
         window.addEventListener('unhandledrejection', function (e) {
           fail('Promise: ' + ((e && e.reason && e.reason.message) || e.reason));
         });
+        // لو موديول الواجهة اتأخر أو فشل تحميله، بنجرّبه تاني مرة قبل ما نعلن الفشل.
+        function retryBundle(attempt) {
+          var root = document.getElementById('root');
+          if (!root || !root.querySelector('#boot')) return;
+          if (attempt > 1) return;
+          var src = document.querySelector('script[type="module"][src]');
+          if (!src) return;
+          var again = document.createElement('script');
+          again.type = 'module';
+          again.src = src.getAttribute('src') + (src.getAttribute('src').indexOf('?') >= 0 ? '&' : '?') + 'retry=' + attempt;
+          document.body.appendChild(again);
+        }
+        setTimeout(function () { retryBundle(1); }, 4000);
+        setTimeout(function () { retryBundle(2); }, 7000);
         setTimeout(function () {
           var root = document.getElementById('root');
           if (root && root.querySelector('#boot')) fail('الواجهة ما اشتغلتش بعد ٨ ثواني.');
-        }, 8000);
+        }, 12000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
