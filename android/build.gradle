@@ -19,6 +19,13 @@ buildscript {
 apply from: "variables.gradle"
 
 allprojects {
+    // بلاجن تسجيل الدخول بيطلب androidx.browser 1.9.0، وكوردوفا بتثبّتها 1.4.0،
+    // فبنوحّد النسخة على 1.4.0 عشان البناء مايفشلش (الكود بيستخدم Custom Tabs الأساسية).
+    configurations.all {
+        resolutionStrategy {
+            force 'androidx.browser:browser:1.4.0'
+        }
+    }
     repositories {
         google()
         mavenCentral()
