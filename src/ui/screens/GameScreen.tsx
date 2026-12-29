@@ -4,10 +4,10 @@ import { PieceGlyph } from '../pieces';
 import { pieceNames } from '../theme';
 import { statusText, t } from '../strings';
 import { chooseMove } from '../../game/ai';
-import { generateLegalMoves, kingSquare } from '../../game/board';
+import { generateLegalMoves, kingSquare, makeMove } from '../../game/board';
 import { GameState, applyMove, gameStatus, movePairs, newGame } from '../../game/engine';
 import { Color, Move, PieceType, START_FEN } from '../../game/types';
-import { SecretPanel } from '../SecretPanel';
+import { numberToLetter, orderedMoves } from '../../secret/channel';
 
 export interface GameScreenProps {
   mode: 'local' | 'ai';
@@ -20,12 +20,19 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
   const [selected, setSelected] = useState<number | null>(null);
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
   const [flipped, setFlipped] = useState(false);
+  const [readOut, setReadOut] = useState('');
   const [thinking, setThinking] = useState(false);
-  const [secretOpen, setSecretOpen] = useState(false);
+  // المباراة مفتوحة: الحروف بتتجمّع مع كل نقلة بيضاء، والجولات بتتكرر من غير ما اللعب يقف.
+  const [letters, setLetters] = useState<string[]>([]);
+  const [whiteLog, setWhiteLog] = useState<{ piece: string | null; from: number; to: number }[]>([]);
+  const [round, setRound] = useState(1);
+  const [roundNote, setRoundNote] = useState('');
 
   const status = gameStatus(game);
   const turn: Color = game.position.turn;
-  const over = status !== 'playing' && status !== 'check';
+  const finished = status !== 'playing' && status !== 'check';
+  // ضد الكمبيوتر المباراة مفتوحة: مفيش قفل للرقعة، بنكمل جولة جديدة تلقائيًا.
+  const over = mode === 'local' && finished;
   const lastMove = game.history[game.history.length - 1] ?? null;
 
   const targets = useMemo(() => {
@@ -36,6 +43,16 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
   const checkSquare = status === 'check' || status === 'checkmate' ? kingSquare(game.position, turn) : null;
 
   function playMove(move: Move) {
+    if (game.position.turn === 'w') {
+      const idx = orderedMoves(game.position).findIndex(
+        (m) => m.from === move.from && m.to === move.to && (m.promotion ?? '') === (move.promotion ?? ''),
+      );
+      if (idx >= 0) setLetters((prev) => [...prev, numberToLetter(idx + 1)]);
+      setWhiteLog((prev) => [
+        ...prev,
+        { piece: game.position.board[move.from]?.type ?? null, from: move.from, to: move.to },
+      ]);
+    }
     setGame((g) => applyMove(g, move));
     setSelected(null);
     setPending(null);
@@ -53,6 +70,21 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
     else setSelected(null);
   }
 
+  // حركة الملك: مربع واحد ثم رجوع لنفس المربع = فك الرسالة.
+  const kingRoundTrip = useMemo(() => {
+    if (whiteLog.length < 2) return false;
+    const a = whiteLog[whiteLog.length - 2];
+    const b = whiteLog[whiteLog.length - 1];
+    return a.piece === 'k' && b.piece === 'k' && a.from === b.to && a.to === b.from;
+  }, [whiteLog]);
+
+  useEffect(() => {
+    if (!kingRoundTrip) return;
+    // الحروف قبل آخر نقلتين (حركة الملك ذهابًا ورجوع مش جزء من الرسالة).
+    const body = letters.slice(0, Math.max(0, letters.length - 2));
+    setReadOut(body.length ? body.join(' ') : 'مفيش حروف لسه');
+  }, [kingRoundTrip, letters]);
+
   useEffect(() => {
     if (mode !== 'ai' || over || turn !== 'b') return;
     setThinking(true);
@@ -64,6 +96,20 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
     return () => window.clearTimeout(timer);
   }, [mode, over, turn, game]);
 
+  // جولة خلصت (كش مات/تعادل) ضد الكمبيوتر: بنبدأ جولة جديدة تلقائيًا والرسالة بتكمل.
+  useEffect(() => {
+    if (mode !== 'ai' || !finished) return;
+    setRoundNote('الجولة خلصت — بدأنا جولة جديدة، رسالتك بتكمل');
+    const timer = window.setTimeout(() => {
+      setGame(newGame(initialFen));
+      setSelected(null);
+      setPending(null);
+      setRound((r) => r + 1);
+      window.setTimeout(() => setRoundNote(''), 2500);
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [mode, finished, initialFen]);
+
   const pairs = movePairs(game.history, game);
 
   return (
@@ -71,7 +117,6 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{thinking ? t.thinking : statusText(status, turn)}</span>
-        <button className="btn ghost small wand" aria-label="الرسالة السرية" onClick={() => setSecretOpen(true)}>✒</button>
         <button className="btn ghost small" onClick={() => setFlipped((f) => !f)}>{t.flip}</button>
       </header>
 
@@ -84,6 +129,15 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
         checkSquare={checkSquare}
         onSquarePress={onSquarePress}
       />
+
+      {mode === 'ai' && (
+        <p className="hint" style={{ textAlign: 'center' }}>
+          مباراة مفتوحة · جولة {round}{roundNote ? ` · ${roundNote}` : ''}
+        </p>
+      )}
+      {!!readOut && (
+        <p className="hint" style={{ textAlign: 'center', fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
+      )}
 
       <div className="controls">
         <button className="btn small" onClick={() => { setGame(newGame(initialFen)); setSelected(null); }}>
@@ -112,22 +166,6 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
           ))}
         </ol>
       </section>
-
-      {secretOpen && (
-        <SecretPanel
-          game={game}
-          startFen={initialFen}
-          onPlaySequence={(seq) => {
-            setGame((g) => {
-              let next = g;
-              for (const mv of seq) next = applyMove(next, mv);
-              return next;
-            });
-            setSelected(null);
-          }}
-          onClose={() => setSecretOpen(false)}
-        />
-      )}
 
       {pending && (
         <div className="modal" role="dialog">
