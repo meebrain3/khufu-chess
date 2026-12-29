@@ -13,16 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Remove legacy React Native files
+      - name: Check for seed archive
+        id: check
         run: |
-          for p in index.js metro.config.js babel.config.js app.json web-preview src/auth src/net .seeded \
-                   android/app/src/main/java/com/meebrain3/khufuchess/MainApplication.kt \
-                   android/app/src/main/java/com/meebrain3/khufuchess/ota; do
-            git rm -rq --ignore-unmatch "$p" || true
-            rm -rf "$p"
-          done
+          if [ -f seed.tar.gz ]; then echo "found=yes" >> "$GITHUB_OUTPUT"; else echo "found=no" >> "$GITHUB_OUTPUT"; fi
+      - name: Apply seed archive
+        if: steps.check.outputs.found == 'yes'
+        run: |
+          tar xf seed.tar.gz
+          rm -f seed.tar.gz
           git config user.name ZazoBrain
           git config user.email meebrain3@gmail.com
           git add -A
-          git commit -m "Remove legacy React Native files" || echo "nothing to commit"
+          git commit -m "Update tree from seed archive" || echo "nothing to commit"
           git push || echo "push skipped"
