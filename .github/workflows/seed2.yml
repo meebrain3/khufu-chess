@@ -1,4 +1,4 @@
-name: Seed layout
+name: Apply seed archive
 on:
   workflow_dispatch:
 jobs:
