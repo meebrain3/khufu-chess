@@ -25,6 +25,7 @@ export interface RoomView {
   result: { winner: 'w' | 'b' | null; reason: string } | null;
   drawOfferBy: 'w' | 'b' | null;
   lastMove: { from: number; to: number } | null;
+  moves?: { from: number; to: number; promotion?: string | null }[];
 }
 
 export interface PlayerProfile {
@@ -89,14 +90,25 @@ export class RoomClient {
 
   constructor(
     private readonly code: string,
-    private readonly token: string,
+    private readonly tokenProvider: () => Promise<string>,
     private readonly handlers: RoomHandlers,
   ) {}
 
   connect(): void {
+    void this.open();
+  }
+
+  private async open(): Promise<void> {
+    let token = '';
+    try {
+      token = await this.tokenProvider();
+    } catch {
+      token = '';
+    }
+    if (this.closed) return;
     const url = new URL(`${apiBase()}/api/matches/${this.code}/socket`);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.searchParams.set('token', this.token);
+    url.searchParams.set('token', token);
     const socket = new WebSocket(url.toString());
     this.socket = socket;
 
