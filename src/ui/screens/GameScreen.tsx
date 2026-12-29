@@ -21,7 +21,6 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [readOut, setReadOut] = useState('');
-  const [showKeys, setShowKeys] = useState(false);
   const [thinking, setThinking] = useState(false);
 
   const status = gameStatus(game);
@@ -124,16 +123,8 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
         onSquarePress={onSquarePress}
       />
 
-      <div className="actions" style={{ flexDirection: 'row', gap: 8, justifyContent: 'center' }}>
-        <button className="btn ghost small" onClick={() => setShowKeys((v) => !v)}>جدول المفاتيح</button>
-      </div>
       {!!readOut && (
         <p className="hint" style={{ textAlign: 'center', fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
-      )}
-      {showKeys && (
-        <p className="hint" style={{ textAlign: 'center', fontSize: 12, lineHeight: 1.9 }}>
-          كل نقلة قانونية بتترقّم أبجديًا بالمربعات (a1→a2، a1→a3، … ثم a2→a1 …) من ١ لـ٢٨، و١=ا ٢=ب ٣=ت ٤=ث ٥=ج ٦=ح ٧=خ ٨=د ٩=ذ ١٠=ر ١١=ز ١٢=س ١٣=ش ١٤=ص ١٥=ض ١٦=ط ١٧=ظ ١٨=ع ١٩=غ ٢٠=ف ٢١=ق ٢٢=ك ٢٣=ل ٢٤=م ٢٥=ن ٢٦=ه ٢٧=و ٢٨=ي
-        </p>
       )}
 
       <div className="controls">
