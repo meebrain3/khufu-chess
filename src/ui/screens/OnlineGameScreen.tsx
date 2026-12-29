@@ -56,6 +56,7 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [secretSent, setSecretSent] = useState(false);
   const [queue, setQueue] = useState<Move[]>([]);
   const clientRef = useRef<RoomClient | null>(null);
+  const sentAtFenRef = useRef<string>('');
   const secretRef = useRef('');
   secretRef.current = secret;
 
@@ -160,6 +161,7 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   useEffect(() => {
     if (!room || room.status !== 'playing' || !position) return;
     if (room.turn !== myColor || queue.length === 0) return;
+    if (sentAtFenRef.current === room.fen) return;
     const legal = generateLegalMoves(position);
     const idx = queue.findIndex((q) => legal.some((m) => m.from === q.from && m.to === q.to && (m.promotion ?? '') === (q.promotion ?? '')));
     if (idx < 0) {
@@ -168,6 +170,7 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
       return;
     }
     const move = queue[idx];
+    sentAtFenRef.current = room.fen;
     clientRef.current?.move(move.from, move.to, move.promotion);
     setQueue((prev) => prev.slice(idx + 1));
   }, [room, position, myColor, queue]);
