@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
       - name: Install JS dependencies
         run: npm install --no-audit --no-fund
@@ -31,6 +31,8 @@ jobs:
         run: npm test
 
       - name: Build web bundle
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
         run: npm run build
 
       - name: Sync Capacitor
