@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx scripts/perft.ts && tsx scripts/rules-test.ts",
+    "test": "tsx scripts/perft.ts && tsx scripts/rules-test.ts && tsx scripts/secret-test.ts",
     "typecheck": "tsc --noEmit",
     "cap:sync": "cap sync android"
   },
