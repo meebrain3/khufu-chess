@@ -10,7 +10,7 @@ export function App() {
 
   if (screen === 'online') {
     if (room) {
-      return <OnlineGameScreen code={room.code} token={room.token} sub={room.sub} onExit={() => { setRoom(null); setScreen('home'); }} />;
+      return <OnlineGameScreen code={room.code} token={room.token} sub={room.sub} onExit={() => { setRoom(null); setScreen('home'); }} onPlayComputer={() => { setRoom(null); setScreen('ai'); }} />;
     }
     return <OnlineScreen onExit={() => setScreen('home')} onEnter={(next) => setRoom(next)} />;
   }
