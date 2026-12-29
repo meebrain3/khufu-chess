@@ -142,6 +142,7 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
   const opponent = myColor === 'w' ? room?.black : room?.white;
   // الغرفة المستنية لسه فيها لعب: الأبيض (اللي فتحها) بيلعب وهو مستني.
   const playable = !!room && (room.status === 'playing' || room.status === 'waiting');
+  const finished = !!room && room.status === 'finished';
   const myTurn = !!room && !!myColor && playable && room.turn === myColor;
 
   const targets = useMemo(() => {
@@ -151,6 +152,11 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
 
   function onSquarePress(sq: number) {
     if (!position) return;
+    // غرفة منتهية: الرقعة مش بتتحرك، وبنقول للاعب يبدأ جولة جديدة بدل ما يقف محتار.
+    if (finished) {
+      setError('المباراة خلصت — ابدأ جولة جديدة');
+      return;
+    }
     // لمسة على قطعة من قطعي بتحددها دايمًا (حتى لو الدور مش دوري) عشان اللاعب يحس باللمسة،
     // وبنقول له سبب إن النقلة مش متاحة بدل ما اللمس يبقى من غير أي رد فعل.
     if (!myTurn) {
@@ -229,8 +235,8 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
     return decodeLetters(moves, START_FEN, myColor).numbers.map(numberToLetter);
   }, [room?.moves, myColor]);
 
-  // حركة الملك (مربع واحد ورجوع) = فك الرسالة.
-  const kingRoundTrip = useMemo(() => {
+  // الفك: أي قطعة من قطعي تتحرك مربع وترجع لنفس مربعها = فك الرسالة.
+  const roundTrip = useMemo(() => {
     const moves = room?.moves ?? [];
     if (moves.length < 3 || !myColor) return false;
     let pos = parseFEN(START_FEN);
@@ -242,13 +248,15 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
     if (mine.length < 2) return false;
     const a = mine[mine.length - 2];
     const b = mine[mine.length - 1];
-    return a.piece === 'k' && b.piece === 'k' && a.move.from === b.move.to && a.move.to === b.move.from;
+    return a.move.from === b.move.to && a.move.to === b.move.from;
   }, [room?.moves, myColor]);
 
   useEffect(() => {
-    if (!kingRoundTrip) return;
-    setReadOut(myLetters.length ? myLetters.join(' ') : 'مفيش حروف لسه');
-  }, [kingRoundTrip, myLetters]);
+    if (!roundTrip) return;
+    // الحروف قبل آخر نقلتين (حركة الفك ذهابًا ورجوع مش جزء من الرسالة).
+    const body = myLetters.slice(0, Math.max(0, myLetters.length - 2));
+    setReadOut(body.length ? body.join(' ') : 'مفيش حروف لسه');
+  }, [roundTrip, myLetters]);
 
   return (
     <div className="screen game">
@@ -275,6 +283,8 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
 
       <p className="hint">غرفة <span dir="ltr">{code}</span> · الخصم: {opponent?.name ?? 'لسه مجاش'}</p>
 
+      {finished && <p className="hint" style={{ fontSize: 16 }}>المباراة خلصت — ابدأ جولة جديدة</p>}
+
       {position && (
         <Board
           position={position}
@@ -288,15 +298,24 @@ export function OnlineGameScreen({ code, token, sub, onExit, onPlayComputer }: O
       )}
 
       <div className="controls">
+        {finished && (
+          <button className="btn small primary" onClick={() => { setError(''); setSelected(null); setReadOut(''); clientRef.current?.rematch(); }}>
+            جولة جديدة
+          </button>
+        )}
         {!opponent && onPlayComputer && (
           <button className="btn small" onClick={onPlayComputer}>العب ضد الكمبيوتر</button>
         )}
-        <button className="btn small" disabled={!room || room.status !== 'playing'} onClick={() => clientRef.current?.offerDraw()}>
-          عرض تعادل
-        </button>
-        <button className="btn small" disabled={!room || room.status !== 'playing'} onClick={() => clientRef.current?.resign()}>
-          استسلام
-        </button>
+        {!finished && (
+          <>
+            <button className="btn small" disabled={!room || room.status !== 'playing'} onClick={() => clientRef.current?.offerDraw()}>
+              عرض تعادل
+            </button>
+            <button className="btn small" disabled={!room || room.status !== 'playing'} onClick={() => clientRef.current?.resign()}>
+              استسلام
+            </button>
+          </>
+        )}
       </div>
 
       {panel === 'chat' && (
