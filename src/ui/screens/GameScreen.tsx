@@ -7,6 +7,7 @@ import { chooseMove } from '../../game/ai';
 import { generateLegalMoves, kingSquare } from '../../game/board';
 import { GameState, applyMove, gameStatus, movePairs, newGame } from '../../game/engine';
 import { Color, Move, PieceType, START_FEN } from '../../game/types';
+import { SecretPanel } from '../SecretPanel';
 
 export interface GameScreenProps {
   mode: 'local' | 'ai';
@@ -20,6 +21,7 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [thinking, setThinking] = useState(false);
+  const [secretOpen, setSecretOpen] = useState(false);
 
   const status = gameStatus(game);
   const turn: Color = game.position.turn;
@@ -69,6 +71,7 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
       <header className="topbar">
         <button className="btn ghost small" onClick={onExit}>{t.back}</button>
         <span className="status">{thinking ? t.thinking : statusText(status, turn)}</span>
+        <button className="btn ghost small wand" aria-label="الرسالة السرية" onClick={() => setSecretOpen(true)}>✒</button>
         <button className="btn ghost small" onClick={() => setFlipped((f) => !f)}>{t.flip}</button>
       </header>
 
@@ -109,6 +112,22 @@ export function GameScreen({ mode, initialFen = START_FEN, onExit }: GameScreenP
           ))}
         </ol>
       </section>
+
+      {secretOpen && (
+        <SecretPanel
+          game={game}
+          startFen={initialFen}
+          onPlaySequence={(seq) => {
+            setGame((g) => {
+              let next = g;
+              for (const mv of seq) next = applyMove(next, mv);
+              return next;
+            });
+            setSelected(null);
+          }}
+          onClose={() => setSecretOpen(false)}
+        />
+      )}
 
       {pending && (
         <div className="modal" role="dialog">
