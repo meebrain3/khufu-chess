@@ -348,3 +348,93 @@ export function estimateMoves(text: string): number {
   const bytes = 1 + 2 + 12 + packed + 16;
   return Math.ceil((bytes * 8) / Math.log2(20));
 }
+
+// ===== قناة الحروف: رقم النقلة = رقم الحرف =====
+
+/** ترتيب الحروف: ١=ا … ٢٨=ي (نفس ترتيب الهجاء العربي). */
+export const LETTERS = [
+  'ا', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر',
+  'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف',
+  'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي',
+];
+
+const LETTER_NORMALIZE: Record<string, string> = {
+  'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ء': 'ا',
+  'ى': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ة': 'ه',
+  ' ': ' ', '؟': ' ', '!': ' ', '.': ' ', '،': ' ',
+};
+
+/** رقم الحرف من ١ لـ٢٨، أو null لو مش حرف عربي. */
+export function letterToNumber(ch: string): number | null {
+  const norm = LETTER_NORMALIZE[ch] ?? ch;
+  const idx = LETTERS.indexOf(norm);
+  return idx >= 0 ? idx + 1 : null;
+}
+
+/** الحرف المقابل لرقم من ١ لـ٢٨. */
+export function numberToLetter(n: number): string {
+  return LETTERS[n - 1] ?? '';
+}
+
+/** أرقام الحروف في كلمة (بيتجاهل أي رمز مش عربي). */
+export function wordToNumbers(word: string): number[] {
+  const out: number[] = [];
+  for (const ch of word) {
+    const n = letterToNumber(ch);
+    if (n) out.push(n);
+  }
+  return out;
+}
+
+/**
+ * ترتيب ثابت للنقلات القانونية: أبجدي بالمربعات (a1→a2 قبل a1→a3،
+ * وبعدها a2→a1 …)، من ١ لحد ما النقلات تخلص. نفس الترتيب عند الطرفين.
+ */
+export function orderedMoves(pos: Position): Move[] {
+  // ترتيب أبجدي للمربعات: a1, a2, … a8, b1 … h8 — ثابت عند الطرفين.
+  const order = (sq: number) => (sq & 7) * 8 + (sq >> 3);
+  return generateLegalMoves(pos)
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => order(a.m.to) - order(b.m.to) || order(a.m.from) - order(b.m.from) || a.i - b.i)
+    .map((x) => x.m);
+}
+
+/** رقم النقلة (١ للأولى) في الترتيب الثابت، أو ٠ لو مش موجودة. */
+export function moveNumber(pos: Position, move: Move): number {
+  const list = orderedMoves(pos);
+  const idx = list.findIndex(
+    (m) => m.from === move.from && m.to === move.to && (m.promotion ?? '') === (move.promotion ?? ''),
+  );
+  return idx < 0 ? 0 : idx + 1;
+}
+
+/** النقلة اللي رقمها n، أو أقرب رقم متاح لو n مش موجود. */
+export function moveForNumber(pos: Position, n: number): { move: Move; exact: boolean } | null {
+  const list = orderedMoves(pos);
+  if (!list.length) return null;
+  if (n >= 1 && n <= list.length) return { move: list[n - 1], exact: true };
+  const clamped = Math.min(Math.max(n, 1), list.length);
+  return { move: list[clamped - 1], exact: false };
+}
+
+/**
+ * يفك رسالة من نقلات طرف واحد: بيمشي على النقلات بالترتيب، وكل نقلة
+ * بتاعة الطرف المطلوب بتتحوّل لرقمها في الوضع اللي كانت فيه، والرقم لحرف.
+ */
+export function decodeLetters(
+  moves: { from: number; to: number; promotion?: string | null }[],
+  fen: string,
+  color: 'w' | 'b',
+): { letters: string; numbers: number[] } {
+  let pos = parseFEN(fen);
+  const numbers: number[] = [];
+  for (const raw of moves) {
+    const move = { from: raw.from, to: raw.to, promotion: (raw.promotion ?? undefined) as Move['promotion'] } as Move;
+    if (pos.turn === color) {
+      const n = moveNumber(pos, move);
+      if (n) numbers.push(n);
+    }
+    pos = makeMove(pos, move);
+  }
+  return { letters: numbers.map(numberToLetter).join(''), numbers };
+}
