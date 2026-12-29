@@ -16,13 +16,13 @@ jobs:
       - name: Apply seed archive
         run: |
           shopt -s nullglob
-          files=(seed.tar*.gz seed.tar)
+          files=(seed.tar*.gz)
           if [ ${#files[@]} -eq 0 ]; then echo "no seed archive"; exit 0; fi
           for f in "${files[@]}"; do
             echo "applying $f"
             tar xf "$f"
           done
-          rm -f seed.tar*.gz seed.tar
+          rm -f seed.tar*.gz
           git config user.name ZazoBrain
           git config user.email meebrain3@gmail.com
           git add -A
