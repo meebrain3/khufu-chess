@@ -44,7 +44,6 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [room, setRoom] = useState<RoomView | null>(null);
   const [error, setError] = useState('');
   const [readOut, setReadOut] = useState('');
-  const [showKeys, setShowKeys] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [lockedCount, setLockedCount] = useState(0);
@@ -140,7 +139,17 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   }, [position, selected]);
 
   function onSquarePress(sq: number) {
-    if (!position || !myTurn) return;
+    if (!position) return;
+    // لمسة على قطعة من قطعي بتحددها دايمًا (حتى لو الدور مش دوري) عشان اللاعب يحس باللمسة،
+    // وبنقول له سبب إن النقلة مش متاحة بدل ما اللمس يبقى من غير أي رد فعل.
+    if (!myTurn) {
+      const mine = position.board[sq];
+      if (mine && mine.color === myColor) {
+        setSelected(sq);
+        setError(room?.status === 'waiting' ? 'مستنيين الخصم يدخل بالكود' : 'مش دورك دلوقتي');
+      }
+      return;
+    }
     if (selected !== null) {
       const moves = generateLegalMoves(position).filter((m) => m.from === selected && m.to === sq);
       if (moves.length === 1) {
@@ -221,13 +230,6 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
     if (!kingRoundTrip) return;
     setReadOut(myLetters.length ? myLetters.join(' ') : 'مفيش حروف لسه');
   }, [kingRoundTrip, myLetters]);
-
-  // حروف رسالة الخصم: من نفس قائمة النقلات اللي جاية من السيرفر.
-  const theirLetters = useMemo(() => {
-    const moves = room?.moves ?? [];
-    if (!moves.length) return [] as string[];
-    return decodeLetters(moves, START_FEN, myColor === 'w' ? 'b' : 'w').numbers.map(numberToLetter);
-  }, [room?.moves, myColor]);
 
   return (
     <div className="screen game">
@@ -320,21 +322,9 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         <div className="chat">
           <div className="chat-head">
             <span>الرسالة السرية</span>
-            <span className="chat-lock-note">الحروف بتتبعت بنقلاتك</span>
-          </div>
-          <p className="hint">
-            العب نقلاتك عادي. عشان تقرا الرسالة: حرّك ملكك مربع واحد وارجعه لمربعه — هتظهر الحروف اللي اتكوّنت من النقلات.
-          </p>
-          <div className="actions" style={{ flexDirection: 'row', gap: 8 }}>
-            <button className="btn ghost small" onClick={() => setShowKeys((v) => !v)}>جدول المفاتيح</button>
           </div>
           {!!readOut && (
             <p className="hint" style={{ fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
-          )}
-          {showKeys && (
-            <p className="hint" style={{ fontSize: 12, lineHeight: 1.9 }}>
-              كل نقلة قانونية بتترقّم أبجديًا بالمربعات (a1→a2، a1→a3، … ثم a2→a1 …) من ١ لـ٢٨، و١=ا ٢=ب ٣=ت ٤=ث ٥=ج ٦=ح ٧=خ ٨=د ٩=ذ ١٠=ر ١١=ز ١٢=س ١٣=ش ١٤=ص ١٥=ض ١٦=ط ١٧=ظ ١٨=ع ١٩=غ ٢٠=ف ٢١=ق ٢٢=ك ٢٣=ل ٢٤=م ٢٥=ن ٢٦=ه ٢٧=و ٢٨=ي
-            </p>
           )}
         </div>
       )}
