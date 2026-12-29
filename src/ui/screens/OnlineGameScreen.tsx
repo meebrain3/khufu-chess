@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from '../Board';
 import { t } from '../strings';
-import { generateLegalMoves, parseFEN } from '../../game/board';
-import { Move } from '../../game/types';
-import { RoomClient, RoomView } from '../../net/online';
-import { decryptMessage, encodeMessageInMoves, encryptMessage } from '../../secret/channel';
+import { generateLegalMoves, makeMove, parseFEN } from '../../game/board';
+import { Move, START_FEN } from '../../game/types';
+import { RoomClient, RoomView, roomState } from '../../net/online';
+import { forceFreshToken, freshToken } from '../../auth/google';
+import { decryptMessage, encryptMessage } from '../../secret/channel';
+import { decodeLetters, numberToLetter, orderedMoves } from '../../secret/channel';
 
 interface ChatMessage {
   mine: boolean;
@@ -41,6 +43,8 @@ function fromBase64(text: string): Uint8Array {
 export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenProps) {
   const [room, setRoom] = useState<RoomView | null>(null);
   const [error, setError] = useState('');
+  const [readOut, setReadOut] = useState('');
+  const [showKeys, setShowKeys] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [lockedCount, setLockedCount] = useState(0);
@@ -48,22 +52,29 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [secret, setSecret] = useState('');
   const [panel, setPanel] = useState<'none' | 'chat' | 'secret'>('none');
   const [secretCode, setSecretCode] = useState('');
-  const [secretText, setSecretText] = useState('');
   const [secretError, setSecretError] = useState('');
   const [secretBusy, setSecretBusy] = useState(false);
-  const [secretMoves, setSecretMoves] = useState<string[]>([]);
-  const [encodedMoves, setEncodedMoves] = useState<Move[]>([]);
-  const [secretSent, setSecretSent] = useState(false);
-  const [queue, setQueue] = useState<Move[]>([]);
   const clientRef = useRef<RoomClient | null>(null);
   const sentAtFenRef = useRef<string>('');
   const secretRef = useRef('');
   secretRef.current = secret;
 
   useEffect(() => {
-    const client = new RoomClient(code, token, {
+    const client = new RoomClient(code, async () => {
+      try {
+        return await freshToken();
+      } catch {
+        return token;
+      }
+    }, {
       onState: (next) => setRoom(next),
       onError: (message) => setError(message),
+      onClose: (closeCode) => {
+        if (closeCode !== 1000) {
+          // السوكيت بيقفل لما توكن جوجل يخلص — بنجدد ونرجع نتصل.
+          void forceFreshToken().catch(() => undefined);
+        }
+      },
       onChat: async (_from, data) => {
         const cipher = data;
         let text: string | undefined;
@@ -112,35 +123,6 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
     };
   }, [secret, messages]);
 
-  // النقلات بتتولّد تلقائي وهو بيكتب — من غير زرار زيادة.
-  useEffect(() => {
-    const text = secretText.trim();
-    const code = secretCode.trim();
-    if (!text || !code || !room) {
-      setSecretMoves([]);
-      return;
-    }
-    let alive = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const seq = await encodeMessageInMoves(text, code, room.fen);
-        if (!alive) return;
-        setSecretError('');
-        setEncodedMoves(seq);
-        setSecretMoves(seq.map((m, i) => `${i + 1}. ${squareName(m.from)}→${squareName(m.to)}`));
-      } catch (e) {
-        if (!alive) return;
-        setSecretMoves([]);
-        setEncodedMoves([]);
-        setSecretError((e as Error).message);
-      }
-    }, 400);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [secretText, secretCode, room]);
-
   // آخر رسالة جاية من الخصم بعد ما الكود يفتحها.
   const incomingSecret = useMemo(() => {
     const opened = messages.filter((m) => !m.mine && m.text);
@@ -156,24 +138,6 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
     if (!position || selected === null) return [];
     return generateLegalMoves(position).filter((m) => m.from === selected).map((m) => m.to);
   }, [position, selected]);
-
-  // النقلات المتولّدة من الرسالة السرية بتتلعب فعلًا لما يكون الدور دوري.
-  useEffect(() => {
-    if (!room || room.status !== 'playing' || !position) return;
-    if (room.turn !== myColor || queue.length === 0) return;
-    if (sentAtFenRef.current === room.fen) return;
-    const legal = generateLegalMoves(position);
-    const idx = queue.findIndex((q) => legal.some((m) => m.from === q.from && m.to === q.to && (m.promotion ?? '') === (q.promotion ?? '')));
-    if (idx < 0) {
-      setQueue([]);
-      setSecretError('النقلات المتولّدة مش قانونية في الوضع الحالي — اتوقفنا');
-      return;
-    }
-    const move = queue[idx];
-    sentAtFenRef.current = room.fen;
-    clientRef.current?.move(move.from, move.to, move.promotion);
-    setQueue((prev) => prev.slice(idx + 1));
-  }, [room, position, myColor, queue]);
 
   function onSquarePress(sq: number) {
     if (!position || !myTurn) return;
@@ -229,6 +193,41 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         : room.turn === myColor
           ? 'دورك'
           : 'دور الخصم';
+
+  // حروف رسالتي: كل نقلة أنا لعبتها -> رقمها في الترتيب -> حرفها.
+  const myLetters = useMemo(() => {
+    const moves = room?.moves ?? [];
+    if (!moves.length) return [] as string[];
+    return decodeLetters(moves, START_FEN, myColor).numbers.map(numberToLetter);
+  }, [room?.moves, myColor]);
+
+  // حركة الملك (مربع واحد ورجوع) = فك الرسالة.
+  const kingRoundTrip = useMemo(() => {
+    const moves = room?.moves ?? [];
+    if (moves.length < 3) return false;
+    let pos = parseFEN(START_FEN);
+    const mine: { move: { from: number; to: number }; piece: string | null }[] = [];
+    for (const mv of moves) {
+      if (pos.turn === myColor) mine.push({ move: mv, piece: pos.board[mv.from]?.type ?? null });
+      pos = makeMove(pos, mv as never);
+    }
+    if (mine.length < 2) return false;
+    const a = mine[mine.length - 2];
+    const b = mine[mine.length - 1];
+    return a.piece === 'k' && b.piece === 'k' && a.move.from === b.move.to && a.move.to === b.move.from;
+  }, [room?.moves, myColor]);
+
+  useEffect(() => {
+    if (!kingRoundTrip) return;
+    setReadOut(myLetters.length ? myLetters.join(' ') : 'مفيش حروف لسه');
+  }, [kingRoundTrip, myLetters]);
+
+  // حروف رسالة الخصم: من نفس قائمة النقلات اللي جاية من السيرفر.
+  const theirLetters = useMemo(() => {
+    const moves = room?.moves ?? [];
+    if (!moves.length) return [] as string[];
+    return decodeLetters(moves, START_FEN, myColor === 'w' ? 'b' : 'w').numbers.map(numberToLetter);
+  }, [room?.moves, myColor]);
 
   return (
     <div className="screen game">
@@ -321,42 +320,22 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         <div className="chat">
           <div className="chat-head">
             <span>الرسالة السرية</span>
-            <span className="chat-lock-note">بتتحوّل نقلات قانونية</span>
+            <span className="chat-lock-note">الحروف بتتبعت بنقلاتك</span>
           </div>
-          <label className="field">
-            <span>الباسورد</span>
-            <input value={secretCode} onChange={(e) => setSecretCode(e.target.value)} placeholder="مثال: 123" dir="ltr" />
-          </label>
-          <div className="chat-send">
-            <input
-              className="secret-input"
-              value={secretText}
-              onChange={(e) => setSecretText(e.target.value)}
-              placeholder="اكتب رسالتك…"
-            />
-            <button
-              className="btn small"
-              disabled={!secretText.trim() || !secretCode.trim() || !secretMoves.length}
-              onClick={() => {
-                const seq = encodedMoves;
-                if (!seq.length) return;
-                setSecretSent(true);
-                setQueue(seq);
-              }}
-            >
-              إرسال
-            </button>
+          <p className="hint">
+            العب نقلاتك عادي. عشان تقرا الرسالة: حرّك ملكك مربع واحد وارجعه لمربعه — هتظهر الحروف اللي اتكوّنت من النقلات.
+          </p>
+          <div className="actions" style={{ flexDirection: 'row', gap: 8 }}>
+            <button className="btn ghost small" onClick={() => setShowKeys((v) => !v)}>جدول المفاتيح</button>
           </div>
-          {!!secretMoves.length && (
-            <div style={{ maxHeight: 120, overflow: 'auto', fontSize: 12, lineHeight: 1.8, opacity: secretSent ? 1 : 0.85 }}>
-              <p className="hint">{secretMoves.length} نقلة — امشيها بالترتيب:</p>
-              {secretMoves.join(' · ')}
-            </div>
+          {!!readOut && (
+            <p className="hint" style={{ fontSize: 18, letterSpacing: 4 }}>{readOut}</p>
           )}
-          {!!incomingSecret && (
-            <p className="hint" style={{ color: '#F4E6C8' }}>الرسالة الجاية: {incomingSecret}</p>
+          {showKeys && (
+            <p className="hint" style={{ fontSize: 12, lineHeight: 1.9 }}>
+              كل نقلة قانونية بتترقّم أبجديًا بالمربعات (a1→a2، a1→a3، … ثم a2→a1 …) من ١ لـ٢٨، و١=ا ٢=ب ٣=ت ٤=ث ٥=ج ٦=ح ٧=خ ٨=د ٩=ذ ١٠=ر ١١=ز ١٢=س ١٣=ش ١٤=ص ١٥=ض ١٦=ط ١٧=ظ ١٨=ع ١٩=غ ٢٠=ف ٢١=ق ٢٢=ك ٢٣=ل ٢٤=م ٢٥=ن ٢٦=ه ٢٧=و ٢٨=ي
+            </p>
           )}
-          {!!secretError && <p className="error">{secretError}</p>}
         </div>
       )}
 
