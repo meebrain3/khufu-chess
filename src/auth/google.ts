@@ -6,6 +6,7 @@
 // عشان الـID token يطلع بنفس الـaudience اللي الـWorker بيتحقق منه.
 
 import { Capacitor } from '@capacitor/core';
+import { loadSession, updateSessionToken } from './session';
 
 export interface GoogleProfile {
   idToken: string;
@@ -134,4 +135,96 @@ export async function renderGoogleButton(
     locale: 'ar',
     width: 280,
   });
+}
+
+/** وقت انتهاء التوكن (ثواني يونكس) من غير تحقق — للقراءة المحلية بس. */
+export function tokenExpiresAt(idToken: string): number {
+  try {
+    const parts = idToken.split('.');
+    if (parts.length < 2) return 0;
+    const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const data = JSON.parse(atob(payload)) as { exp?: number };
+    return typeof data.exp === 'number' ? data.exp : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** بيجيب توكن جوجل جديد بنفس الحساب (من غير ما المستخدم يدخل بيانات تاني). */
+export async function refreshIdToken(): Promise<string> {
+  if (isNativePlatform()) {
+    const webClientId = clientId();
+    const { SocialLogin } = await import('@capgo/capacitor-social-login');
+    if (!socialReady) {
+      await SocialLogin.initialize({ google: { webClientId, mode: 'online' } });
+      socialReady = true;
+    }
+    const res = await SocialLogin.login({ provider: 'google', options: { scopes: ['email', 'profile'] } });
+    const idToken = (res.result as { idToken?: string | null })?.idToken ?? null;
+    if (!idToken) throw new Error('جوجل ما رجّعش توكن جديد');
+    return idToken;
+  }
+  await loadGis();
+  const id = window.google?.accounts?.id;
+  if (!id) throw new Error('خدمة دخول جوجل مش متاحة');
+  return new Promise<string>((resolve, reject) => {
+    let done = false;
+    const timer = window.setTimeout(() => {
+      if (done) return;
+      done = true;
+      reject(new Error('الجلسة خلصت — اعمل دخول تاني بزرار جوجل'));
+    }, 20000);
+    id.initialize({
+      client_id: clientId(),
+      callback: (response) => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        if (!response.credential) {
+          reject(new Error('جوجل ما رجّعش توكن جديد'));
+          return;
+        }
+        resolve(response.credential);
+      },
+    });
+    id.prompt();
+  });
+}
+
+// ===== ضمان توكن صالح =====
+
+const SAFETY_WINDOW_SECONDS = 120;
+
+let refreshing: Promise<string> | null = null;
+
+function needsRefresh(idToken: string): boolean {
+  const exp = tokenExpiresAt(idToken);
+  if (!exp) return false;
+  return exp - SAFETY_WINDOW_SECONDS <= Math.floor(Date.now() / 1000);
+}
+
+/** بيرجّع توكن صالح — بيجدد تلقائي لو قرب يخلص أو خلص. */
+export async function freshToken(current?: string | null): Promise<string> {
+  const session = loadSession();
+  const token = current ?? session?.idToken ?? '';
+  if (token && !needsRefresh(token)) return token;
+  if (!refreshing) {
+    refreshing = refreshIdToken()
+      .then((next) => {
+        updateSessionToken(next);
+        return next;
+      })
+      .finally(() => {
+        refreshing = null;
+      });
+  }
+  return refreshing;
+}
+
+/** بيجدد التوكن بالإكراه (لما السيرفر يقول token expired). */
+export async function forceFreshToken(): Promise<string> {
+  refreshing = null;
+  const next = await refreshIdToken();
+  updateSessionToken(next);
+  return next;
 }
