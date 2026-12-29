@@ -32,6 +32,14 @@ export function loadSession(): Session | null {
   }
 }
 
+export function updateSessionToken(idToken: string): Session | null {
+  const current = loadSession();
+  if (!current) return null;
+  const next = { ...current, idToken };
+  saveSession(next);
+  return next;
+}
+
 export function saveSession(session: Session): void {
   store()?.setItem(KEY, JSON.stringify(session));
 }
