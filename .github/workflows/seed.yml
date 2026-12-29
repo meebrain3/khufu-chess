@@ -13,17 +13,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check for seed archive
-        id: check
+      - name: Apply newest seed archive
         run: |
-          if [ -f seed.tar.gz ]; then echo "found=yes" >> "$GITHUB_OUTPUT"; else echo "found=no" >> "$GITHUB_OUTPUT"; fi
-      - name: Apply seed archive
-        if: steps.check.outputs.found == 'yes'
-        run: |
-          tar xf seed.tar.gz
-          rm -f seed.tar.gz
+          f=$(ls -t seed.tar*.gz 2>/dev/null | head -1)
+          if [ -z "$f" ]; then echo "no seed archive"; exit 0; fi
+          echo "applying $f"
+          tar xf "$f"
+          rm -f seed.tar*.gz
           git config user.name ZazoBrain
           git config user.email meebrain3@gmail.com
           git add -A
-          git commit -m "Update tree from seed archive" || echo "nothing to commit"
-          git push || echo "push skipped"
+          git commit -m "Apply seed archive" || echo "nothing to commit"
+          git push
