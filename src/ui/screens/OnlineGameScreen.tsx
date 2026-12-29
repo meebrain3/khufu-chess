@@ -52,7 +52,9 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
   const [secretError, setSecretError] = useState('');
   const [secretBusy, setSecretBusy] = useState(false);
   const [secretMoves, setSecretMoves] = useState<string[]>([]);
+  const [encodedMoves, setEncodedMoves] = useState<Move[]>([]);
   const [secretSent, setSecretSent] = useState(false);
+  const [queue, setQueue] = useState<Move[]>([]);
   const clientRef = useRef<RoomClient | null>(null);
   const secretRef = useRef('');
   secretRef.current = secret;
@@ -123,10 +125,12 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
         const seq = await encodeMessageInMoves(text, code, room.fen);
         if (!alive) return;
         setSecretError('');
+        setEncodedMoves(seq);
         setSecretMoves(seq.map((m, i) => `${i + 1}. ${squareName(m.from)}→${squareName(m.to)}`));
       } catch (e) {
         if (!alive) return;
         setSecretMoves([]);
+        setEncodedMoves([]);
         setSecretError((e as Error).message);
       }
     }, 400);
@@ -151,6 +155,22 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
     if (!position || selected === null) return [];
     return generateLegalMoves(position).filter((m) => m.from === selected).map((m) => m.to);
   }, [position, selected]);
+
+  // النقلات المتولّدة من الرسالة السرية بتتلعب فعلًا لما يكون الدور دوري.
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !position) return;
+    if (room.turn !== myColor || queue.length === 0) return;
+    const legal = generateLegalMoves(position);
+    const idx = queue.findIndex((q) => legal.some((m) => m.from === q.from && m.to === q.to && (m.promotion ?? '') === (q.promotion ?? '')));
+    if (idx < 0) {
+      setQueue([]);
+      setSecretError('النقلات المتولّدة مش قانونية في الوضع الحالي — اتوقفنا');
+      return;
+    }
+    const move = queue[idx];
+    clientRef.current?.move(move.from, move.to, move.promotion);
+    setQueue((prev) => prev.slice(idx + 1));
+  }, [room, position, myColor, queue]);
 
   function onSquarePress(sq: number) {
     if (!position || !myTurn) return;
@@ -314,7 +334,12 @@ export function OnlineGameScreen({ code, token, sub, onExit }: OnlineGameScreenP
             <button
               className="btn small"
               disabled={!secretText.trim() || !secretCode.trim() || !secretMoves.length}
-              onClick={() => setSecretSent(true)}
+              onClick={() => {
+                const seq = encodedMoves;
+                if (!seq.length) return;
+                setSecretSent(true);
+                setQueue(seq);
+              }}
             >
               إرسال
             </button>
