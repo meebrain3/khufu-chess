@@ -8,6 +8,8 @@ export interface BoardProps {
   orientation?: Color;
   selected?: Square | null;
   targets?: Square[];
+  /** علامة صغيرة على المربع المستهدف: رقم النقلة وحرفها (١ا … ٢٨ي). */
+  targetLabels?: Record<number, string>;
   lastMove?: Move | null;
   checkSquare?: Square | null;
   onSquarePress?: (sq: Square) => void;
@@ -21,6 +23,7 @@ export function Board({
   orientation = 'w',
   selected = null,
   targets = [],
+  targetLabels = {},
   lastMove = null,
   checkSquare = null,
   onSquarePress,
@@ -53,6 +56,11 @@ export function Board({
             {showFile && <span className="coord file">{filesArabic[file]}</span>}
             {piece && <PieceGlyph type={piece.type} color={piece.color} size={40} />}
             {targetSet.has(sq) && !piece && <span className="dot" />}
+            {targetSet.has(sq) && targetLabels[sq] && (
+              <span className="coord move-label" style={{ position: 'absolute', top: 1, left: 2, fontSize: 10, opacity: 0.95 }}>
+                {targetLabels[sq]}
+              </span>
+            )}
           </button>
         );
       })}
