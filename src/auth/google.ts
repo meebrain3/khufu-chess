@@ -1,7 +1,11 @@
 // الدخول بحساب جوجل.
-// الخطة: توكن Google Identity Services في الـWebView، والـclient id بييجي من
-// متغير البناء VITE_GOOGLE_CLIENT_ID (عميل Web مصرّح له أصل https://localhost
-// بتاع Capacitor). لما الـclient id يوصل، الدالة دي بتشتغل زي ما هي.
+// على الويب: زرار جوجل الرسمي (Google Identity Services) — الـclient id بييجي من
+// متغير البناء VITE_GOOGLE_CLIENT_ID.
+// على أندرويد: تسجيل دخول أصلي عن طريق Credential Manager (جوجل بتمنع الدخول
+// جوه WebView بسياسة disallowed_useragent)، وبنستخدم نفس الـweb client id
+// عشان الـID token يطلع بنفس الـaudience اللي الـWorker بيتحقق منه.
+
+import { Capacitor } from '@capacitor/core';
 
 export interface GoogleProfile {
   idToken: string;
@@ -17,6 +21,7 @@ interface GisCredentialResponse {
 interface GisClient {
   initialize: (config: { client_id: string; callback: (r: GisCredentialResponse) => void }) => void;
   prompt: () => void;
+  renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
 }
 
 declare global {
@@ -30,6 +35,14 @@ function clientId(): string {
   const id = env.VITE_GOOGLE_CLIENT_ID ?? '';
   if (!id) throw new Error('الدخول بجوجل لسه مش متظبّط: مفيش client id في البناء');
   return id;
+}
+
+export function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
 }
 
 let scriptPromise: Promise<void> | null = null;
@@ -64,34 +77,61 @@ export function decodeIdToken(idToken: string): { sub: string; email: string | n
   return { sub: data.sub, email: data.email ?? null, name: data.name ?? null };
 }
 
-/** بيفتح نافذة جوجل ويرجّع التوكن وبيانات اللاعب. */
+function profileFromToken(idToken: string): GoogleProfile {
+  return { idToken, ...decodeIdToken(idToken) };
+}
+
+// ===== أندرويد / iOS: تسجيل دخول أصلي =====
+
+let socialReady = false;
+
 export async function signInWithGoogle(): Promise<GoogleProfile> {
+  if (!isNativePlatform()) throw new Error('على الويب استخدم زرار جوجل');
+  const webClientId = clientId();
+  const { SocialLogin } = await import('@capgo/capacitor-social-login');
+  if (!socialReady) {
+    await SocialLogin.initialize({ google: { webClientId, mode: 'online' } });
+    socialReady = true;
+  }
+  const res = await SocialLogin.login({ provider: 'google', options: { scopes: ['email', 'profile'] } });
+  const result = res.result as { idToken?: string | null };
+  const idToken = result?.idToken ?? null;
+  if (!idToken) throw new Error('جوجل ما رجّعش توكن');
+  return profileFromToken(idToken);
+}
+
+// ===== الويب: زرار جوجل الرسمي =====
+
+/** بيرسم زرار جوجل الرسمي جوه العنصر ويرجّع بيانات اللاعب لما يدوس عليه. */
+export async function renderGoogleButton(
+  parent: HTMLElement,
+  onProfile: (profile: GoogleProfile) => void,
+  onError: (error: Error) => void,
+): Promise<void> {
   await loadGis();
   const id = window.google?.accounts?.id;
   if (!id) throw new Error('خدمة دخول جوجل مش متاحة');
-  return new Promise<GoogleProfile>((resolve, reject) => {
-    let settled = false;
-    const timer = window.setTimeout(() => {
-      if (!settled) reject(new Error('الدخول بجوجل ما خلصش — جرّب تاني'));
-    }, 90_000);
-    id.initialize({
-      client_id: clientId(),
-      callback: (response) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        if (!response.credential) {
-          reject(new Error('جوجل ما رجّعش توكن'));
-          return;
-        }
-        try {
-          const info = decodeIdToken(response.credential);
-          resolve({ idToken: response.credential, ...info });
-        } catch (error) {
-          reject(error as Error);
-        }
-      },
-    });
-    id.prompt();
+  parent.innerHTML = '';
+  id.initialize({
+    client_id: clientId(),
+    callback: (response) => {
+      if (!response.credential) {
+        onError(new Error('جوجل ما رجّعش توكن'));
+        return;
+      }
+      try {
+        onProfile(profileFromToken(response.credential));
+      } catch (error) {
+        onError(error as Error);
+      }
+    },
+  });
+  id.renderButton(parent, {
+    theme: 'filled_black',
+    size: 'large',
+    shape: 'pill',
+    text: 'signin_with',
+    locale: 'ar',
+    width: 280,
   });
 }
