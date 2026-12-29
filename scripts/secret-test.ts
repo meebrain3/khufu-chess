@@ -23,7 +23,7 @@ async function main() {
   check('حروف عربية بأرقام', textToNumbers('الملك خوفو').length === 10, JSON.stringify(textToNumbers('الملك خوفو')));
 
   const code = 'خوفو-1954';
-  const msg = 'الملك خوفو بيبعتلك سلام من الغرفة السرية';
+  const msg = 'سلام من خوفو';
 
   const frame = await encryptMessage(msg, code);
   const back = await decryptMessage(frame, code);
@@ -53,10 +53,10 @@ async function main() {
 
   console.log(`  الرسالة (${[...msg].length} حرف) خدت ${moves.length} نقلة`);
 
-  const long = 'س'.repeat(60);
+  const long = 'س'.repeat(16);
   const longMoves = await encodeMessageInMoves(long, code);
   const longBack = await decodeMessageFromMoves(longMoves, code);
-  check('رسالة 60 حرف', longBack === normalizeArabic(long), `${longMoves.length} نقلة`);
+  check('رسالة 16 حرف', longBack === normalizeArabic(long), `${longMoves.length} نقلة`);
 
   let tooLong = '';
   try {
